@@ -1,35 +1,48 @@
 {
   "expo": {
-    "name": "RoutineOS",
-    "slug": "routineos",
+    "name": "VyanaHealth",
+    "slug": "vyana",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/logofinal.png",
     "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/lgof.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B0F14"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "icon": "./assets/logofinal.png"
     },
     "android": {
-      "package": "com.routineos.app",
+      "package": "com.vyanahealth.app",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#0B0F14",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/logofinal.png",
+        "backgroundImage": "./assets/logofinal.png",
+        "monochromeImage": "./assets/logofinal.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
+        "INTERNET",
+        "VIBRATE",
+        "SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_DISTANCE",
+        "android.permission.health.READ_TOTAL_CALORIES_BURNED"
       ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/logofinal.png"
     },
     "plugins": [
       "expo-secure-store",
@@ -37,15 +50,28 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "RoutineOS uses your location to show local weather, AQI, and rain predictions on the dashboard."
+          "locationWhenInUsePermission": "VyanaHealth uses your location to show local weather, AQI, and rain predictions on the dashboard."
         }
       ],
-      "expo-audio"
+      "expo-audio",
+      "expo-asset",
+      "expo-sqlite",
+      "react-native-health-connect",
+      "./plugins/withHealthConnectPermissions.js",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
-        "projectId": "d166983e-740c-48d7-ae6d-28ad23f2ba5b"
+        "projectId": "85bd03e7-61cc-4bad-934f-cd2065a764a4"
       }
-    }
+    },
+    "owner": "hopelessbird999"
   }
 }

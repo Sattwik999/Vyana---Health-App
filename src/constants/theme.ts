@@ -5,7 +5,7 @@ export const colors = {
   background: '#0B0F14',
   card: '#151A21',
   cardElevated: '#1A2029',
-  primary: '#22C55E',
+  primary: '#06B6D4',
   secondary: '#3B82F6',
   text: '#FFFFFF',
   mutedText: '#94A3B8',

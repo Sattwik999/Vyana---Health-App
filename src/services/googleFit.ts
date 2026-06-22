@@ -1,9 +1,9 @@
 import type { GoogleFitSnapshot } from '../types/models';
 
 const fallbackSnapshot: GoogleFitSnapshot = {
-  steps: 9800,
-  caloriesBurned: 440,
-  distanceKm: 7.4,
+  steps: 0,
+  caloriesBurned: 0,
+  distanceKm: 0,
 };
 
 export async function requestGoogleFitAccess(): Promise<boolean> {

@@ -1,14 +1,17 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 
 import { colors, spacing, radius } from '../constants/theme';
 
 export default function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const nav = useNavigation<any>();
   const activeRoute = state.routes[state.index];
   const activeOptions = descriptors[activeRoute.key].options as any;
   const tabBarStyle = activeOptions.tabBarStyle;
@@ -17,8 +20,15 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
     return null;
   }
 
+  const midIndex = Math.floor(state.routes.length / 2);
+
   return (
-    <View pointerEvents="box-none" style={[styles.container, { paddingBottom: insets.bottom ? insets.bottom : 16 }]}> 
+    <View pointerEvents="box-none" style={[styles.container, { paddingBottom: insets.bottom ? insets.bottom : 16 }]}>
+      <LinearGradient
+        colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.85)']}
+        style={styles.fadeGradient}
+        pointerEvents="none"
+      />
       <BlurView intensity={60} tint="dark" style={styles.blurContainer}>
         <View style={styles.inner}>
           {state.routes.map((route, index) => {
@@ -46,24 +56,38 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
 
             const iconName = (options as any).tabBarIconName ?? 'circle';
 
-            return (
+            const centerButton = index === midIndex ? (
               <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={isFocused ? { selected: true } : {}}
-                accessibilityLabel={options.tabBarAccessibilityLabel}
-                testID={options.tabBarTestID}
-                onPress={onPress}
+                key="vyana-center"
                 style={styles.tabButton}
-                key={route.key}
+                onPress={() => nav.navigate('AIChat')}
                 activeOpacity={0.8}
               >
-                <MaterialCommunityIcons
-                  name={iconName}
-                  size={24}
-                  color={isFocused ? colors.primary : colors.mutedText}
-                />
-                <Text style={[styles.label, { color: isFocused ? colors.primary : colors.mutedText }]}>{String(label)}</Text>
+                <MaterialCommunityIcons name="creation-outline" size={24} color={colors.mutedText} />
+                <Text style={[styles.label, { color: colors.mutedText }]}>Vyana AI</Text>
               </TouchableOpacity>
+            ) : null;
+
+            return (
+              <React.Fragment key={route.key}>
+                {centerButton}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={isFocused ? { selected: true } : {}}
+                  accessibilityLabel={options.tabBarAccessibilityLabel}
+                  testID={options.tabBarTestID}
+                  onPress={onPress}
+                  style={styles.tabButton}
+                  activeOpacity={0.8}
+                >
+                  <MaterialCommunityIcons
+                    name={iconName}
+                    size={24}
+                    color={isFocused ? colors.primary : colors.mutedText}
+                  />
+                  <Text style={[styles.label, { color: isFocused ? colors.primary : colors.mutedText }]}>{String(label)}</Text>
+                </TouchableOpacity>
+              </React.Fragment>
             );
           })}
         </View>
@@ -77,15 +101,22 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: 16,
+    bottom: 0,
     alignItems: 'center',
     zIndex: 20,
+  },
+  fadeGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 120,
   },
   blurContainer: {
     width: '92%',
     borderRadius: radius.xl,
     overflow: Platform.OS === 'android' ? 'hidden' : 'visible',
-    backgroundColor: 'rgba(20,24,30,0.35)'
+    backgroundColor: 'rgba(10,14,20,0.85)'
   },
   inner: {
     flexDirection: 'row',
@@ -94,7 +125,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.xl,
-    backgroundColor: 'rgba(255,255,255,0.02)',
+    backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)'
   },
@@ -107,5 +138,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
     fontWeight: '600',
+  },
+  centerButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centerButtonInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -1,27 +1,160 @@
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { NavigationContainer } from '@react-navigation/native';
 
+import { LoadingIndicator } from '../components/LoadingIndicator';
 import { navigationTheme } from '../constants/theme';
 import { AIChatScreen } from '../screens/AIChatScreen';
+import { ChatHistoryListScreen } from '../screens/ChatHistoryListScreen';
+import { ChatHistoryDetailScreen } from '../screens/ChatHistoryDetailScreen';
+import { CreateWorkoutPlanScreen } from '../screens/CreateWorkoutPlanScreen';
+import { ExploreRoutinesScreen } from '../screens/ExploreRoutinesScreen';
+import { OnboardingScreen } from '../screens/OnboardingScreen';
+import { PomodoroScreen } from '../screens/PomodoroScreen';
+import { SavedWorkoutsScreen } from '../screens/SavedWorkoutsScreen';
+import { EditProfileScreen } from '../screens/EditProfileScreen';
+import { WorkoutPlanDetailScreen } from '../screens/WorkoutPlanDetailScreen';
+import { WorkoutPlansScreen } from '../screens/WorkoutPlansScreen';
 import { TabNavigator } from './TabNavigator';
 import type { RootStackParamList } from './types';
+import { getUserProfile, initializeDatabase } from '../services/offlineDatabase';
+import { initChatTables } from '../services/chatHistoryService';
+import { useUserStore } from '../store/useUserStore';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function AppNavigator() {
+  const [ready, setReady] = useState(false);
+  const [profileComplete, setProfileComplete] = useState(false);
+  const updateGoals = useUserStore((s) => s.updateGoals);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const bootstrap = async () => {
+      await initializeDatabase();
+      await initChatTables();
+      const profile = await getUserProfile();
+
+      if (!mounted) {
+        return;
+      }
+
+      if (profile?.isProfileComplete) {
+        // Load persisted goals into Zustand
+        updateGoals({
+          stepGoal: profile.stepGoal ?? 0,
+          calorieGoal: profile.calorieGoal ?? 0,
+          proteinGoal: profile.proteinGoal ?? 0,
+          sleepGoal: profile.sleepGoal ?? 0,
+        });
+      }
+
+      setProfileComplete(Boolean(profile?.isProfileComplete));
+      setReady(true);
+    };
+
+    void bootstrap();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  if (!ready) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: navigationTheme.colors.background,
+        }}
+      >
+        <LoadingIndicator />
+      </View>
+    );
+  }
+
+  if (!profileComplete) {
+    return <OnboardingScreen onComplete={() => setProfileComplete(true)} />;
+  }
+
   return (
     <NavigationContainer theme={navigationTheme}>
-      {/* Root stack keeps FitBuddy chat above the tab navigator. */}
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="HomeTabs" component={TabNavigator} />
+      <Stack.Navigator
+        screenOptions={{
+          headerStyle: {
+            backgroundColor: navigationTheme.colors.card,
+          },
+          headerTintColor: navigationTheme.colors.text,
+          headerTitleStyle: {
+            fontFamily: 'Poppins_600SemiBold',
+          },
+          contentStyle: {
+            backgroundColor: navigationTheme.colors.background,
+          },
+        }}
+      >
+        <Stack.Screen
+          name="HomeTabs"
+          component={TabNavigator}
+          options={{
+            headerShown: false,
+          }}
+        />
         <Stack.Screen
           name="AIChat"
           component={AIChatScreen}
           options={{
-            contentStyle: {
-              backgroundColor: navigationTheme.colors.background,
-            },
+            title: 'AI Chat',
           }}
+        />
+        <Stack.Screen
+          name="ChatHistory"
+          component={ChatHistoryListScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ChatHistoryDetail"
+          component={ChatHistoryDetailScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="Pomodoro"
+          component={PomodoroScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="WorkoutPlans"
+          component={WorkoutPlansScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ExploreRoutines"
+          component={ExploreRoutinesScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="CreateWorkoutPlan"
+          component={CreateWorkoutPlanScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="WorkoutPlanDetail"
+          component={WorkoutPlanDetailScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="SavedWorkouts"
+          component={SavedWorkoutsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="EditProfile"
+          component={EditProfileScreen}
+          options={{ headerShown: false }}
         />
       </Stack.Navigator>
     </NavigationContainer>

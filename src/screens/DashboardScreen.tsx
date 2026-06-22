@@ -1,21 +1,89 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useEffect, useMemo, useState } from 'react';
-import { Dimensions, Pressable, StyleSheet, View, Image } from 'react-native';
+import { Dimensions, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
 import { Card, Text } from 'react-native-paper';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line } from 'react-native-svg';
+
+import { LinearGradient } from 'expo-linear-gradient';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { MetricCard } from '../components/MetricCard';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { SectionHeader } from '../components/SectionHeader';
+import { StepHistoryChart } from '../components/StepHistoryChart';
+import { ChartToggle } from '../components/ChartToggle';
+import { HealthConnectBanner } from '../components/HealthConnectBanner';
 import { colors, radius, spacing } from '../constants/theme';
-import logo from '../../assets/logo.png';
+
+// Time-based background images
+const morningImg = require('../../assets/morning.png');
+const noonImg = require('../../assets/noon.png');
+const afternoonImg = require('../../assets/afternoon.png');
+const nightImg = require('../../assets/night.png');
+
+// Metric card background images
+const stepImg = require('../../assets/step.png');
+const calorieImg = require('../../assets/calorie.png');
+const proteinImg = require('../../assets/protein.png');
+const sleepImg = require('../../assets/sleep.png');
+
+function getTimeBasedImage(date: Date) {
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  const totalMinutes = hours * 60 + minutes;
+
+  // 5:00 AM (300) to 11:30 AM (690)
+  if (totalMinutes >= 300 && totalMinutes <= 690) return morningImg;
+  // 11:31 AM (691) to 3:00 PM (900)
+  if (totalMinutes >= 691 && totalMinutes <= 900) return noonImg;
+  // 3:01 PM (901) to 6:30 PM (1110)
+  if (totalMinutes >= 901 && totalMinutes <= 1110) return afternoonImg;
+  // 6:31 PM onwards (and before 5 AM)
+  return nightImg;
+}
 import { formatCompactDate, toPercent } from '../utils/date';
 import { motivationalQuotes } from '../utils/mockData';
 import { useUserStore } from '../store/useUserStore';
 import { getDashboardWeather } from '../services/weather';
+import { StepsModal } from '../components/modals/StepsModal';
+import { CaloriesModal } from '../components/modals/CaloriesModal';
+import { ProteinModal } from '../components/modals/ProteinModal';
+import { SleepModal } from '../components/modals/SleepModal';
+import { WeatherModal } from '../components/modals/WeatherModal';
+import { useStepTracker } from '../hooks/useStepTracker';
+import {
+  getOrCreateTodayMetrics,
+  getMealLogsByDate,
+  getTotalSleepByDate,
+  insertMealLog,
+  deleteMealLog,
+  insertSleepLog,
+  deleteSleepLog,
+  getSleepLogsByDateWithId,
+  updateTodayMetrics,
+  type MealLogEntry,
+  type DailyMetrics,
+  type SleepLogEntry,
+} from '../services/offlineDatabase';
 
 const { height: screenHeight } = Dimensions.get('window');
+
+function getWeatherIconName(condition: string | undefined): keyof typeof MaterialCommunityIcons.glyphMap {
+  if (!condition) return 'weather-partly-cloudy';
+  const lower = condition.toLowerCase();
+  if (lower.includes('clear')) return 'weather-sunny';
+  if (lower.includes('mostly clear')) return 'weather-partly-cloudy';
+  if (lower.includes('partly')) return 'weather-partly-cloudy';
+  if (lower.includes('cloudy') || lower.includes('cloud')) return 'weather-cloudy';
+  if (lower.includes('fog')) return 'weather-fog';
+  if (lower.includes('drizzle')) return 'weather-rainy';
+  if (lower.includes('heavy rain') || lower.includes('heavy shower')) return 'weather-pouring';
+  if (lower.includes('rain') || lower.includes('shower')) return 'weather-rainy';
+  if (lower.includes('snow')) return 'weather-snowy';
+  if (lower.includes('thunder')) return 'weather-lightning-rainy';
+  return 'weather-partly-cloudy';
+}
 
 const getQuoteFontSize = (text: string) => {
   if (text.length <= 48) return 18;
@@ -25,64 +93,361 @@ const getQuoteFontSize = (text: string) => {
 };
 
 export function DashboardScreen() {
-  const navigation = useNavigation<any>();
-  const palette = [
-    '#22C55E',
-    '#38BDF8',
-    '#F97316',
-    '#A78BFA',
-    '#F43F5E',
-    '#14B8A6',
-  ];
+//   const navigation = useNavigation<any>();
+//   const palette = [
+//     '#23469d',
+//     '#38BDF8',
+//     '#d22c8a',
+//     '#A78BFA',
+//     '#14B8A6',
+//   ];
+//    const [activeMetric, setActiveMetric] = useState<'steps' | 'calories' | 'protein' | 'sleep' | null>(null);
+//   const { quote, accentColor, quoteBackground } = useMemo(() => {
+//     const quoteIndex = Math.floor(Math.random() * motivationalQuotes.length);
+//     const colorIndex = Math.floor(Math.random() * palette.length);
+//     const accentColor = palette[colorIndex];
 
+//     return {
+//       quote: motivationalQuotes[quoteIndex],
+//       accentColor,
+//       quoteBackground: `${accentColor}18`,
+//     };
+//   }, []);
+//   const quoteFontSize = getQuoteFontSize(quote);
+//   const [now, setNow] = useState(() => new Date());
+//   const [weather, setWeather] = useState<Awaited<ReturnType<typeof getDashboardWeather>>>(null);
+//   const [dailyMetrics, setDailyMetrics] = useState<DailyMetrics | null>(null);
+//   const [weeklyHistory, setWeeklyHistory] = useState<DailyMetrics[]>([]);
+
+//   useEffect(() => {
+//     const interval = setInterval(() => {
+//       setNow(new Date());
+//     }, 60000);
+
+//     return () => clearInterval(interval);
+//   }, []);
+
+//   useEffect(() => {
+//     let active = true;
+
+//     getDashboardWeather().then((result) => {
+//       if (active) {
+//         setWeather(result);
+//       }
+//     });
+
+//     return () => {
+//       active = false;
+//     };
+//   }, []);
+// useEffect(() => {
+//     let active = true;
+    
+//     const loadData = async () => {
+//       const history = await getWeeklyMetrics();
+//       if (active) {
+//         setWeeklyHistory(history as DailyMetrics[]);
+//       }
+//     };
+    
+//     loadData();
+    
+//     return () => { active = false; };
+//   }, []);
+//   useEffect(() => {
+//     let active = true;
+
+//     const loadMetrics = async () => {
+//       const todayMetrics = await getOrCreateTodayMetrics();
+
+//       if (todayMetrics) {
+//         if (active) {
+//           setDailyMetrics(todayMetrics);
+//         }
+//       }
+
+//       const snapshot = await fetchGoogleFitSnapshot();
+//       const syncedMetrics = await updateTodayMetrics({
+//         steps: snapshot.steps,
+//         calories_burnt: snapshot.caloriesBurned,
+//       });
+
+//       if (active && syncedMetrics) {
+//         setDailyMetrics(syncedMetrics);
+//       }
+//     };
+
+//     void loadMetrics();
+
+//     return () => {
+//       active = false;
+//     };
+//   }, []);
+
+//   // useEffect(() => {
+//   //   let active = true;
+
+//   //   const syncLiveMetrics = async () => {
+//   //     const snapshot = await fetchGoogleFitSnapshot();
+//   //     const syncedMetrics = await updateTodayMetrics({
+//   //       steps: snapshot.steps,
+//   //       calories_burnt: snapshot.caloriesBurned,
+//   //     });
+
+//   //     if (active && syncedMetrics) {
+//   //       setDailyMetrics(syncedMetrics);
+//   //     }
+//   //   };
+
+//   //   const interval = setInterval(() => {
+//   //     void syncLiveMetrics();
+//   //   }, 60000);
+
+//   //   return () => {
+//   //     active = false;
+//   //     clearInterval(interval);
+//   //   };
+//   // }, []);
+//   useEffect(() => {
+//     let active = true;
+
+//     const loadMetrics = async () => {
+//       // 1. Get today's base metrics from DB
+//       const todayMetrics = await getOrCreateTodayMetrics();
+
+//       if (todayMetrics && active) {
+//         setDailyMetrics(todayMetrics);
+//       }
+
+//       // 2. Fetch live native steps
+//       const nativeSteps = await getNativeDeviceSteps();
+      
+//       // 3. Save those native steps into your SQLite DB
+//       const syncedMetrics = await updateTodayMetrics({
+//         steps: nativeSteps,
+//         // Note: You will need to calculate calories manually now since you 
+//         // aren't using Google Fit. (e.g., steps * 0.04 = rough calories)
+//       });
+
+//       if (active && syncedMetrics) {
+//         setDailyMetrics(syncedMetrics);
+//       }
+//     };
+
+//     void loadMetrics();
+
+//     return () => {
+//       active = false;
+//     };
+//   }, []);
+//   const getChartData = (metric: keyof DailyMetrics) => {
+//     // If the DB is empty or has less than 7 days, it will just show what it has
+//     return weeklyHistory.map((day) => {
+//       const dateObj = new Date(day.date);
+//       const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).charAt(0); // Gets 'M', 'T', 'W', etc.
+      
+//       return {
+//         day: dayName,
+//         value: Number(day[metric]) || 0
+//       };
+//     });
+//   };
+
+//   const user = useUserStore((s) => s.user);
+//   const name = user?.displayName?.split(' ')[0] ?? 'Champion';
+//   const steps = dailyMetrics?.steps ?? 0;
+//   const stepGoal = user?.stepGoal ?? 0;
+//   const caloriesEaten = dailyMetrics?.caloriesBurnt ?? 0;
+//   const calorieGoal = user?.calorieGoal ?? 0;
+//   const protein = dailyMetrics?.proteinGrams ?? 0;
+//   const proteinGoal = user?.proteinGoal ?? 0;
+//   const sleepHours = dailyMetrics?.sleepHours ?? 0;
+//   const sleepGoal = user?.sleepGoal ?? 0;
+//   const timeGreeting = `${getTimeBasedGreeting(now)}, ${name}`;
+//   const motivatingSuffixes = [
+//     "Let's make progress, fighter.",
+//     "Stay sharp, stay focused, fighter.",
+//     "Move strong, move forward, fighter.",
+//     "Keep pushing, fighter.",
+//   ];
+//   const suffix = motivatingSuffixes[now.getDate() % motivatingSuffixes.length];
+//   const stepsProgress = toPercent(steps, stepGoal);
+//   const caloriesProgress = toPercent(caloriesEaten, calorieGoal);
+//   const proteinProgress = toPercent(protein, proteinGoal);
+//   const sleepProgress = toPercent(sleepHours, sleepGoal);
+const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const palette = ['#23469d', '#38BDF8', '#d22c8a', '#A78BFA', '#14B8A6'];
+  
+  const [stepsModalVisible, setStepsModalVisible] = useState(false);
+  const [caloriesModalVisible, setCaloriesModalVisible] = useState(false);
+  const [proteinModalVisible, setProteinModalVisible] = useState(false);
+  const [sleepModalVisible, setSleepModalVisible] = useState(false);
+  const [weatherModalVisible, setWeatherModalVisible] = useState(false);
+  const [todayMeals, setTodayMeals] = useState<MealLogEntry[]>([]);
+  const [todaySleepTotal, setTodaySleepTotal] = useState(0);
+  const [todaySleepLogs, setTodaySleepLogs] = useState<SleepLogEntry[]>([]);
+  
   const { quote, accentColor, quoteBackground } = useMemo(() => {
     const quoteIndex = Math.floor(Math.random() * motivationalQuotes.length);
     const colorIndex = Math.floor(Math.random() * palette.length);
     const accentColor = palette[colorIndex];
-
     return {
       quote: motivationalQuotes[quoteIndex],
       accentColor,
       quoteBackground: `${accentColor}18`,
     };
   }, []);
+
   const quoteFontSize = getQuoteFontSize(quote);
   const [now, setNow] = useState(() => new Date());
   const [weather, setWeather] = useState<Awaited<ReturnType<typeof getDashboardWeather>>>(null);
+  const [dailyMetrics, setDailyMetrics] = useState<DailyMetrics | null>(null);
 
+  // Zustand Store
+  const user = useUserStore((s) => s.user);
+  // const updateUser = useUserStore((s) => s.updateUser); // <-- Needed to save new goals
+  const updateGoals = useUserStore((s) => s.updateGoals);
+
+  // ─── Step Tracker (Health Connect + polling) ───────────────────────────────
+  const {
+    steps: trackedSteps,
+    calories: trackedCalories,
+    distanceKm: trackedDistance,
+    stepHistory,
+    historyLoading,
+    loadHistory,
+    connected: healthConnected,
+    healthConnectStatus,
+    connecting: healthConnecting,
+    connect: connectHealthConnect,
+    installHealthConnect,
+  } = useStepTracker(7);
+
+  // --- INTERVALS & DATA FETCHING ---
+  
   useEffect(() => {
-    const interval = setInterval(() => {
-      setNow(new Date());
-    }, 60000);
-
+    const interval = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
     let active = true;
-
     getDashboardWeather().then((result) => {
-      if (active) {
-        setWeather(result);
-      }
+      if (active) setWeather(result);
     });
-
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, []);
 
-  const user = useUserStore((s) => s.user);
+  // Load today's non-step metrics from SQLite (protein, sleep, etc.)
+  useEffect(() => {
+    let active = true;
+    const loadMetrics = async () => {
+      const todayMetrics = await getOrCreateTodayMetrics();
+      if (todayMetrics && active) setDailyMetrics(todayMetrics);
+    };
+
+    void loadMetrics();
+    return () => { active = false; };
+  }, []);
+
+  // Load today's meal logs and sleep total
+  useEffect(() => {
+    let active = true;
+    const loadLogs = async () => {
+      const meals = await getMealLogsByDate();
+      const sleepTotal = await getTotalSleepByDate();
+      const sleepLogs = await getSleepLogsByDateWithId();
+      if (active) {
+        setTodayMeals(meals);
+        setTodaySleepTotal(sleepTotal);
+        setTodaySleepLogs(sleepLogs);
+      }
+    };
+    loadLogs();
+    return () => { active = false; };
+  }, []);
+
+  // --- HANDLERS ---
+
+  const handleAddProtein = async (grams: number) => {
+    await insertMealLog('Protein', grams);
+    const meals = await getMealLogsByDate();
+    setTodayMeals(meals);
+    // Sync protein total to DailyMetrics for daily history
+    const totalProtein = meals.reduce((sum, m) => sum + m.protein_grams, 0);
+    await updateTodayMetrics({ protein_grams: totalProtein });
+  };
+
+  const handleAddMeal = async (name: string, grams: number) => {
+    await insertMealLog(name, grams);
+    const meals = await getMealLogsByDate();
+    setTodayMeals(meals);
+    // Sync protein total to DailyMetrics for daily history
+    const totalProtein = meals.reduce((sum, m) => sum + m.protein_grams, 0);
+    await updateTodayMetrics({ protein_grams: totalProtein });
+  };
+
+  const handleDeleteMeal = async (id: number) => {
+    await deleteMealLog(id);
+    const meals = await getMealLogsByDate();
+    setTodayMeals(meals);
+    // Sync protein total to DailyMetrics for daily history
+    const totalProtein = meals.reduce((sum, m) => sum + m.protein_grams, 0);
+    await updateTodayMetrics({ protein_grams: totalProtein });
+  };
+
+  const handleLogSleep = async (hours: number) => {
+    await insertSleepLog(hours);
+    const sleepTotal = await getTotalSleepByDate();
+    const sleepLogs = await getSleepLogsByDateWithId();
+    setTodaySleepTotal(sleepTotal);
+    setTodaySleepLogs(sleepLogs);
+    // Sync sleep total to DailyMetrics for daily history
+    await updateTodayMetrics({ sleep_hours: sleepTotal });
+  };
+
+  const handleDeleteSleepLog = async (id: number) => {
+    await deleteSleepLog(id);
+    const sleepTotal = await getTotalSleepByDate();
+    const sleepLogs = await getSleepLogsByDateWithId();
+    setTodaySleepTotal(sleepTotal);
+    setTodaySleepLogs(sleepLogs);
+    // Sync sleep total to DailyMetrics for daily history
+    await updateTodayMetrics({ sleep_hours: sleepTotal });
+  };
+
+  // --- HELPERS ---
+
+  // <-- MISSING FUNCTION ADDED HERE -->
+  // const handleSaveGoal = (metric: string, newGoal: number) => {
+  //   if (!updateUser) return;
+  //   if (metric === 'steps') updateUser({ stepGoal: newGoal });
+  //   if (metric === 'calories') updateUser({ calorieGoal: newGoal });
+  //   if (metric === 'protein') updateUser({ proteinGoal: newGoal });
+  //   if (metric === 'sleep') updateUser({ sleepGoal: newGoal });
+  // };
+  const handleSaveGoal = (metric: string, newGoal: number) => {
+    if (!updateGoals) return;
+    
+    if (metric === 'steps') updateGoals({ stepGoal: newGoal });
+    if (metric === 'calories') updateGoals({ calorieGoal: newGoal });
+    if (metric === 'protein') updateGoals({ proteinGoal: newGoal });
+    if (metric === 'sleep') updateGoals({ sleepGoal: newGoal });
+  };
+
+  // --- COMPUTED VALUES ---
   const name = user?.displayName?.split(' ')[0] ?? 'Champion';
-  const steps = 0;
+  const steps = trackedSteps > 0 ? trackedSteps : (dailyMetrics?.steps ?? 0);
   const stepGoal = user?.stepGoal ?? 0;
-  const caloriesEaten = 0;
+  const caloriesEaten = trackedCalories > 0 ? trackedCalories : (dailyMetrics?.caloriesBurnt ?? 0);
   const calorieGoal = user?.calorieGoal ?? 0;
-  const protein = 0;
+  const protein = todayMeals.reduce((sum, m) => sum + m.protein_grams, 0);
   const proteinGoal = user?.proteinGoal ?? 0;
-  const sleepHours = 0;
+  const sleepHours = todaySleepTotal;
   const sleepGoal = user?.sleepGoal ?? 0;
   const timeGreeting = `${getTimeBasedGreeting(now)}, ${name}`;
+  
   const motivatingSuffixes = [
     "Let's make progress, fighter.",
     "Stay sharp, stay focused, fighter.",
@@ -90,29 +455,52 @@ export function DashboardScreen() {
     "Keep pushing, fighter.",
   ];
   const suffix = motivatingSuffixes[now.getDate() % motivatingSuffixes.length];
-  return (
-    <ScreenContainer>
-      <View style={styles.hero}>
-        <Text variant="headlineSmall" style={styles.greeting}>
-          {timeGreeting}
-        </Text>
-        <Text variant="bodyMedium" style={[styles.motivation, { color: accentColor }]}>
-          {suffix}
-        </Text>
-        <Text variant="bodyMedium" style={styles.dateText}>
-          {formatCompactDate(new Date())}
-        </Text>
-      </View>
+  
+  const stepsProgress = toPercent(steps, stepGoal);
+  const caloriesProgress = toPercent(caloriesEaten, calorieGoal);
+  const proteinProgress = toPercent(protein, proteinGoal);
+  const sleepProgress = toPercent(sleepHours, sleepGoal);
+  const timeImage = getTimeBasedImage(now);
 
-      <Card
-        style={[
-          styles.quoteCard,
-          { maxHeight: screenHeight * 0.2, backgroundColor: quoteBackground, borderColor: `${accentColor}33` },
-        ]}
-        mode="contained"
-      >
-        <Text
-          variant="titleMedium"
+  return (
+    <ScreenContainer edgeToEdge>
+      <View style={[styles.heroBannerWrapper, { paddingTop: insets.top + spacing.md }]}>
+        <ImageBackground
+          source={timeImage}
+          style={styles.heroBannerImage}
+          imageStyle={styles.heroBannerImageStyle}
+          resizeMode="cover"
+        >
+          {/* Vignette gradient fade at bottom */}
+          <LinearGradient
+            colors={['transparent', 'rgba(0,0,0,0.5)', colors.background]}
+            locations={[0, 0.6, 1]}
+            style={styles.heroBannerVignette}
+          />
+        </ImageBackground>
+
+        <View style={styles.heroBannerContent}>
+          <View style={styles.hero}>
+            <Text variant="headlineSmall" style={styles.greeting}>
+              {timeGreeting}
+            </Text>
+            <Text variant="bodyMedium" style={[styles.motivation, { color: accentColor }]}>
+              {suffix}
+            </Text>
+            <Text variant="bodyMedium" style={styles.dateText}>
+              {formatCompactDate(new Date())}
+            </Text>
+          </View>
+
+          <Card
+            style={[
+              styles.quoteCard,
+              { maxHeight: screenHeight * 0.2, backgroundColor: quoteBackground, borderColor: `${accentColor}33` },
+            ]}
+            mode="contained"
+          >
+            <Text
+              variant="titleMedium"
           style={[styles.quoteText, { fontSize: quoteFontSize, color: accentColor }]}
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -123,30 +511,46 @@ export function DashboardScreen() {
       </Card>
 
       <View style={styles.clockWeatherRow}>
-        <Card style={[styles.clockCard, { borderColor: `${accentColor}33` }]} mode="contained">
-          <AnalogClock date={now} accentColor={accentColor} />
-        </Card>
+        <Pressable onPress={() => navigation.navigate('Pomodoro')}>
+          <Card style={[styles.clockCard, { borderColor: `${accentColor}33` }]} mode="contained">
+            <AnalogClock date={now} accentColor={accentColor} />
+          </Card>
+        </Pressable>
 
+        <Pressable onPress={() => weather && setWeatherModalVisible(true)} style={{ flex: 1 }}>
         <Card style={[styles.weatherCard, { borderColor: `${accentColor}22` }]} mode="contained">
-          <LiveDigitalClock />
-          <Text style={styles.weatherLocation} numberOfLines={1}>
-            {weather?.locationName ?? 'Your location'}
-          </Text>
+          <View style={styles.weatherTopRow}>
+            <View style={styles.weatherTempBlock}>
+              <Text style={[styles.weatherTemp, { color: accentColor }]}>
+                {weather ? `${Math.round(weather.temperature)}°` : '--'}
+              </Text>
+              <Text style={styles.weatherCondition} numberOfLines={1}>
+                {weather?.condition ?? 'Loading...'}
+              </Text>
+            </View>
+            <MaterialCommunityIcons
+              name={getWeatherIconName(weather?.condition)}
+              size={32}
+              color={accentColor}
+              style={{ opacity: 0.9 }}
+            />
+          </View>
 
-          <View style={styles.weatherRow}>
-            <Text style={[styles.weatherMetric, { color: accentColor }]}>
-              {weather ? `${Math.round(weather.temperature)}°C` : '--'}
-            </Text>
-            <Text style={styles.weatherMeta}>
-              {weather?.condition ?? 'Loading weather'}
+          <View style={styles.weatherLocationRow}>
+            <MaterialCommunityIcons name="map-marker" size={9} color={colors.mutedText} />
+            <Text style={styles.weatherLocation} numberOfLines={1}>
+              {weather?.locationName ?? 'Your location'}
             </Text>
           </View>
 
           <View style={styles.weatherGrid}>
             <View style={styles.weatherChip}>
-              <Text style={[styles.chipValue, { color: accentColor }]}>AQI {weather?.aqi ?? '--'}</Text>
-              <Text style={styles.chipLabel}>Air</Text>
+              <Text style={[styles.chipValue, { color: accentColor }]}>
+                {weather?.aqi ?? '--'}
+              </Text>
+              <Text style={styles.chipLabel}>AQI</Text>
             </View>
+            <View style={styles.weatherChipDivider} />
             <View style={styles.weatherChip}>
               <Text style={[styles.chipValue, { color: accentColor }]}>
                 {weather ? `${Math.round(weather.rainProbability)}%` : '--'}
@@ -155,41 +559,41 @@ export function DashboardScreen() {
             </View>
           </View>
         </Card>
+        </Pressable>
       </View>
 
-      <Pressable
-        onPress={() => navigation.navigate('AIChat')}
-        style={({ pressed }) => [styles.fitBuddyButton, pressed && styles.fitBuddyButtonPressed]}
-      >
-        <View style={styles.fitBuddyIconWrap}>
-          <Image source={logo} style={styles.fitBuddyLogo} resizeMode="contain" />
         </View>
-        <View style={styles.fitBuddyTextWrap}>
-          <Text style={styles.fitBuddyTitle}>Vyana AI Chat</Text>
-          <Text style={styles.fitBuddySubtitle} numberOfLines={1}>
-            For Everything you need for a Good Life.
-          </Text>
-        </View>
-        <MaterialCommunityIcons name="chevron-right" size={22} color={colors.mutedText} />
-      </Pressable>
+      </View>
 
       <SectionHeader
         title="Today"
       />
 
-      <View style={styles.metricsGrid}>
+      {/* Health Connect connection banner */}
+      {!healthConnected && (
+        <HealthConnectBanner
+          status={healthConnectStatus}
+          connecting={healthConnecting}
+          onConnect={connectHealthConnect}
+          onInstall={installHealthConnect}
+        />
+      )}
+
+      {/* <View style={styles.metricsGrid}>
         <MetricCard
           title="Steps"
           value={steps.toLocaleString()}
           subtitle={`${stepGoal.toLocaleString()} goal`}
-          footer={`${Math.round(toPercent(steps, stepGoal) * 100)}% complete`}
+          footer={`${Math.round(stepsProgress * 100)}% complete`}
+          progress={stepsProgress}
         />
         <MetricCard
           title="Calories"
           value={caloriesEaten.toLocaleString()}
           subtitle={`${calorieGoal.toLocaleString()} target`}
           accent={colors.secondary}
-          footer={`${Math.round(toPercent(caloriesEaten, calorieGoal) * 100)}% of target`}
+          footer={`${Math.round(caloriesProgress * 100)}% of target`}
+          progress={caloriesProgress}
         />
       </View>
 
@@ -198,26 +602,175 @@ export function DashboardScreen() {
           title="Protein"
           value={`${protein}g`}
           subtitle={`${proteinGoal}g goal`}
-          footer={`${Math.round(toPercent(protein, proteinGoal) * 100)}% complete`}
+          footer={`${Math.round(proteinProgress * 100)}% complete`}
+          progress={proteinProgress}
         />
         <MetricCard
           title="Sleep"
           value={`${sleepHours}h`}
           subtitle={`${sleepGoal}h goal`}
           accent={colors.secondary}
-          footer={`${Math.round(toPercent(sleepHours, sleepGoal) * 100)}% complete`}
+          footer={`${Math.round(sleepProgress * 100)}% complete`}
+          progress={sleepProgress}
+        />
+      </View> */}
+      <View style={styles.metricsGrid}>
+        <MetricCard
+          title="Steps"
+          value={steps.toLocaleString()}
+          subtitle={`${stepGoal.toLocaleString()} goal`}
+          footer={`${Math.round(stepsProgress * 100)}% complete`}
+          progress={stepsProgress}
+          onPress={() => setStepsModalVisible(true)}
+          backgroundImage={stepImg}
+        />
+        <MetricCard
+          title="Calories"
+          value={caloriesEaten.toLocaleString()}
+          subtitle={`${calorieGoal.toLocaleString()} target`}
+          accent={colors.secondary}
+          footer={`${Math.round(caloriesProgress * 100)}% of target`}
+          progress={caloriesProgress}
+          onPress={() => setCaloriesModalVisible(true)}
+          backgroundImage={calorieImg}
         />
       </View>
+
+      <View style={styles.metricsGrid}>
+        <MetricCard
+          title="Protein"
+          value={`${protein}g`}
+          subtitle={`${proteinGoal}g goal`}
+          footer={`${Math.round(proteinProgress * 100)}% complete`}
+          progress={proteinProgress}
+          onPress={() => setProteinModalVisible(true)}
+          backgroundImage={proteinImg}
+        />
+        <MetricCard
+          title="Sleep"
+          value={`${sleepHours}h`}
+          subtitle={`${sleepGoal}h goal`}
+          accent={colors.secondary}
+          footer={`${Math.round(sleepProgress * 100)}% complete`}
+          progress={sleepProgress}
+          onPress={() => setSleepModalVisible(true)}
+          backgroundImage={sleepImg}
+        />
+      </View>
+
+      {/* ─── Step History Chart (Health Connect) ─── */}
+      {/* <ChartToggle>
+        <StepHistoryChart
+          history={stepHistory}
+          stepGoal={stepGoal}
+          loading={historyLoading}
+          onToggleDays={(days) => loadHistory(days)}
+        />
+      </ChartToggle> */}
+
+      {/* Source indicator */}
+      {/* {healthConnected && (
+        <View style={styles.sourceIndicator}>
+          <MaterialCommunityIcons
+            name="heart-pulse"
+            size={14}
+            color={colors.mutedText}
+          />
+          <Text style={styles.sourceText}>
+            Health Connect • Live
+          </Text>
+        </View>
+      )} */}
+
+      <StepsModal
+        visible={stepsModalVisible}
+        onClose={() => setStepsModalVisible(false)}
+        steps={steps}
+        stepGoal={stepGoal}
+        distanceKm={trackedDistance}
+        caloriesFromSteps={trackedCalories}
+        stepHistory={stepHistory}
+        historyLoading={historyLoading}
+        onToggleDays={(days) => loadHistory(days)}
+        onSaveGoal={(val) => handleSaveGoal('steps', val)}
+      />
+      <CaloriesModal
+        visible={caloriesModalVisible}
+        onClose={() => setCaloriesModalVisible(false)}
+        totalCalories={caloriesEaten}
+        calorieGoal={calorieGoal}
+        caloriesFromSteps={trackedCalories}
+        onSaveGoal={(val) => handleSaveGoal('calories', val)}
+      />
+      <ProteinModal
+        visible={proteinModalVisible}
+        onClose={() => setProteinModalVisible(false)}
+        proteinTotal={protein}
+        proteinGoal={proteinGoal}
+        todayMeals={todayMeals}
+        onAddProtein={handleAddProtein}
+        onAddMeal={handleAddMeal}
+        onDeleteMeal={handleDeleteMeal}
+        onSaveGoal={(val) => handleSaveGoal('protein', val)}
+      />
+      <SleepModal
+        visible={sleepModalVisible}
+        onClose={() => setSleepModalVisible(false)}
+        sleepHours={todaySleepTotal}
+        sleepGoal={sleepGoal}
+        sleepLogs={todaySleepLogs}
+        onLogSleep={handleLogSleep}
+        onDeleteLog={handleDeleteSleepLog}
+        onSaveGoal={(val) => handleSaveGoal('sleep', val)}
+      />
+      <WeatherModal
+        visible={weatherModalVisible}
+        onClose={() => setWeatherModalVisible(false)}
+        weather={weather}
+      />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  heroBannerWrapper: {
+    position: 'relative',
+    marginHorizontal: -spacing.lg,
+    marginTop: -spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xl,
+    overflow: 'hidden',
+    marginBottom: spacing.sm,
+  },
+  heroBannerImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  heroBannerImageStyle: {
+    opacity: 0.18,
+    resizeMode: 'cover',
+  },
+  heroBannerVignette: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  heroBannerContent: {
+    position: 'relative',
+    zIndex: 1,
+    gap: spacing.md,
+  },
   hero: {
     gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 4,
+    paddingVertical: spacing.xl,
   },
   greeting: {
     color: colors.text,
@@ -326,50 +879,65 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 16,
   },
+  weatherTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  weatherTempBlock: {
+    gap: 0,
+  },
+  weatherTemp: {
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 26,
+    lineHeight: 30,
+  },
+  weatherCondition: {
+    color: colors.text,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 10,
+    opacity: 0.85,
+  },
   weatherLocation: {
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
-    fontSize: 10,
-  },
-  weatherRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  weatherMetric: {
-    fontFamily: 'Poppins_700Bold',
-    fontSize: 16,
-  },
-  weatherMeta: {
+    fontSize: 9,
     flex: 1,
-    textAlign: 'right',
-    color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
-    fontSize: 10,
+  },
+  weatherLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 2,
   },
   weatherGrid: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: 2,
+    alignItems: 'center',
+    marginTop: 6,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: radius.sm,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
   },
   weatherChip: {
     flex: 1,
-    borderRadius: radius.md,
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    alignItems: 'center',
+  },
+  weatherChipDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   chipValue: {
     fontFamily: 'Poppins_700Bold',
-    fontSize: 11,
-    lineHeight: 13,
+    fontSize: 12,
+    lineHeight: 14,
   },
   chipLabel: {
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
-    fontSize: 9,
-    marginTop: 2,
+    fontSize: 8,
+    marginTop: 1,
   },
   quoteCard: {
     borderRadius: radius.lg,
@@ -389,53 +957,21 @@ const styles = StyleSheet.create({
     width: '100%',
     includeFontPadding: false,
   },
-  fitBuddyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(59,130,246,0.25)',
-    backgroundColor: 'rgba(8, 8, 8, 0.12)',
-    marginBottom: spacing.sm,
-  },
-  fitBuddyButtonPressed: {
-    opacity: 0.9,
-  },
-  fitBuddyIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    backgroundColor: 'transparent',
-  },
-
-  fitBuddyLogo: {
-    width: 74,
-    height: 74,
-    borderRadius: 999,
-  },
-  fitBuddyTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  fitBuddyTitle: {
-    color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
-    fontSize: 14,
-  },
-  fitBuddySubtitle: {
-    color: colors.mutedText,
-    fontFamily: 'Poppins_400Regular',
-    fontSize: 11,
-  },
   metricsGrid: {
     flexDirection: 'row',
     gap: spacing.md,
+  },
+  sourceIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: spacing.xs,
+  },
+  sourceText: {
+    color: colors.mutedText,
+    fontSize: 11,
+    fontFamily: 'Poppins_400Regular',
   },
 });
 

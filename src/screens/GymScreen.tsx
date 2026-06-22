@@ -1,31 +1,1988 @@
-import { ScreenContainer } from '../components/ScreenContainer';
-import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useEffect, useMemo, useState, useRef, type ComponentProps } from 'react';
+import {
+  Alert,
+  Image,
+  Modal,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Switch,
+  View,
+} from 'react-native';
+import { Text, TextInput } from 'react-native-paper';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { SvgUri } from 'react-native-svg';
 
-import { colors } from '../constants/theme';
+import { ScreenContainer } from '../components/ScreenContainer';
+import { colors, radius, spacing } from '../constants/theme';
+import { getExerciseDetail, getExerciseImageSource, getCategoryImage, isSvgUrl } from '../data/exerciseDetails';
+import type { RootStackParamList } from '../navigation/types';
+import { useWorkoutStore } from '../store/useWorkoutStore';
+import { useSavedWorkoutStore } from '../store/useSavedWorkoutStore';
+import {
+  exerciseSections,
+  workoutCategories,
+  type ExerciseTemplate,
+  type WorkoutCategory,
+} from '../utils/exerciseCatalog';
+
+type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+type WorkoutSetState = {
+  id: string;
+  setNumber: number;
+  weight: string;
+  reps: string;
+  completed: boolean;
+};
+
+type WorkoutExerciseState = {
+  id: string;
+  template: ExerciseTemplate;
+  notes: string;
+  restTimerEnabled: boolean;
+  previousLabel: string;
+  sets: WorkoutSetState[];
+};
+
+type WorkoutSettings = {
+  defaultSetCount: number;
+  defaultReps: number;
+  autoRestTimer: boolean;
+};
+
+const categoryIcons: Record<WorkoutCategory, IconName> = {
+  Chest: 'heart-pulse',
+  Back: 'arrow-up-down-bold',
+  Shoulders: 'arm-flex-outline',
+  Legs: 'run',
+  Abs: 'circle-outline',
+  Biceps: 'arm-flex',
+  Triceps: 'arm-flex',
+};
+
+const categoryColors: Record<WorkoutCategory, string> = {
+  Chest: '#38BDF8',
+  Back: '#22C55E',
+  Shoulders: '#8B5CF6',
+  Legs: '#A78BFA',
+  Abs: '#F59E0B',
+  Biceps: '#F97316',
+  Triceps: '#EF4444',
+};
+
+const defaultSettings: WorkoutSettings = {
+  defaultSetCount: 1,
+  defaultReps: 12,
+  autoRestTimer: false,
+};
 
 export function GymScreen() {
-  return (
-    <ScreenContainer>
-      <View style={styles.centerContent}>
-        <Text variant="headlineMedium" style={styles.message}>
-          Somoy Paini .. Kaaj Baki Aste Aste asbe ei Features Gulou
-        </Text>
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const workouts = useWorkoutStore((state) => state.workouts);
+  const addWorkout = useWorkoutStore((state) => state.addWorkout);
+  const addSavedWorkout = useSavedWorkoutStore((state) => state.addSavedWorkout);
+  const savedWorkouts = useSavedWorkoutStore((state) => state.savedWorkouts);
+
+  const [sessionActive, setSessionActive] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [exercises, setExercises] = useState<WorkoutExerciseState[]>([]);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerCategory, setPickerCategory] = useState<WorkoutCategory | 'All'>('All');
+  const [expandedPickerExercise, setExpandedPickerExercise] = useState<string | null>(null);
+  const [settings, setSettings] = useState<WorkoutSettings>(defaultSettings);
+  const [timerModalVisible, setTimerModalVisible] = useState(false);
+  const [timerHours, setTimerHours] = useState('0');
+  const [timerMinutes, setTimerMinutes] = useState('0');
+  const [isMinimized, setIsMinimized] = useState(false);
+  
+
+  // Keep timerHours/timerMinutes as source of truth for countdown; no seeker state.
+  const [countdownSeconds, setCountdownSeconds] = useState<number>(0);
+  const [countdownActive, setCountdownActive] = useState(false);
+
+  useEffect(() => {
+    if (!sessionActive) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      setElapsedSeconds((current) => current + 1);
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [sessionActive]);
+
+  // const startWorkout = () => {
+  //   setSessionActive(true);
+  //   setElapsedSeconds(0);
+  //   setExercises([]);
+  //   setPickerVisible(false);
+  //   setSettingsVisible(false);
+  // };
+
+  // const resetWorkout = () => {
+  //   setSessionActive(false);
+  //   setElapsedSeconds(0);
+  //   setExercises([]);
+  //   setPickerVisible(false);
+  //   setSettingsVisible(false);
+  // };
+
+  const startWorkout = () => {
+  setSessionActive(true);
+  setIsMinimized(false); // Add this line
+  setElapsedSeconds(0);
+  setExercises([]);
+  setPickerVisible(false);
+  setSettingsVisible(false);
+};
+
+const resetWorkout = () => {
+  setSessionActive(false);
+  setIsMinimized(false); // Add this line
+  setElapsedSeconds(0);
+  setExercises([]);
+  setPickerVisible(false);
+  setSettingsVisible(false);
+};
+  const finishWorkout = () => {
+    const date = new Date().toISOString().split('T')[0];
+
+    // Log all exercises to workout history
+    exercises.forEach((exercise) => {
+      const lastSet = [...exercise.sets].reverse().find((set) => set.weight || set.reps);
+      const reps = Number(lastSet?.reps || exercise.sets[0]?.reps || settings.defaultReps || 0);
+      const weight = Number(lastSet?.weight || exercise.sets[0]?.weight || 0);
+
+      addWorkout({
+        id: `${exercise.id}-${Date.now()}`,
+        workoutType: exercise.template.category.toLowerCase(),
+        exerciseName: exercise.template.name,
+        sets: exercise.sets.length,
+        reps,
+        weight,
+        notes: exercise.notes.trim(),
+        date,
+      });
+    });
+
+    // Ask user if they want to save this workout as a template
+    Alert.alert(
+      'Workout Complete!',
+      'Do you want to save this workout for future use?',
+      [
+        {
+          text: 'No Thanks',
+          style: 'cancel',
+          onPress: () => resetWorkout(),
+        },
+        {
+          text: 'Save',
+          onPress: () => {
+            const defaultName = `Workout ${date}`;
+            saveWorkoutSession(defaultName);
+            resetWorkout();
+          },
+        },
+      ],
+    );
+  };
+
+  const saveWorkoutSession = (name: string) => {
+    const volume = exercises.reduce((sum, exercise) => {
+      return (
+        sum +
+        exercise.sets.reduce((exVol, set) => {
+          return exVol + (Number(set.weight) || 0) * (Number(set.reps) || 0);
+        }, 0)
+      );
+    }, 0);
+
+    addSavedWorkout({
+      id: `saved-${Date.now()}`,
+      name: name.trim() || `Workout ${new Date().toISOString().split('T')[0]}`,
+      exercises: exercises.map((ex) => ({
+        name: ex.template.name,
+        category: ex.template.category,
+        sets: ex.sets.length,
+        reps: ex.sets[ex.sets.length - 1]?.reps || '0',
+        weight: ex.sets[ex.sets.length - 1]?.weight || '0',
+      })),
+      durationSeconds: elapsedSeconds,
+      date: new Date().toISOString().split('T')[0],
+      totalVolume: Math.round(volume),
+    });
+  };
+
+  // const discardWorkout = () => {
+  //   if (!sessionActive && exercises.length === 0) {
+  //     return;
+  //   }
+
+  //   setExercises((current) => current.slice(0, -1));
+  // };
+  const discardWorkout = () => {
+  if (!sessionActive && exercises.length === 0) {
+    return;
+  }
+
+  Alert.alert(
+    'Discard Workout?',
+    'Are you sure you want to discard this workout and go back?',
+    [
+      { text: 'Cancel', style: 'cancel' },
+      { 
+        text: 'Discard', 
+        style: 'destructive', 
+        // Calling resetWorkout sets sessionActive to false, returning you to the main screen
+        onPress: () => resetWorkout() 
+      },
+    ]
+  );
+};
+
+  const openExercisePicker = () => {
+    setPickerVisible(true);
+  };
+
+  const closeExercisePicker = () => {
+    setPickerVisible(false);
+    setPickerQuery('');
+    setPickerCategory('All');
+    setExpandedPickerExercise(null);
+  };
+
+  const openSettings = () => {
+    setSettingsVisible(true);
+  };
+
+  const addExercise = (template: ExerciseTemplate) => {
+    const previousEntry = workouts.find((workout) => workout.exerciseName.toLowerCase() === template.name.toLowerCase());
+    const previousLabel = previousEntry ? `${previousEntry.weight}kg x ${previousEntry.reps}` : '-';
+    const setCount = template.category === 'Abs'
+      ? Math.max(1, settings.defaultSetCount)
+      : settings.defaultSetCount;
+    const reps = template.category === 'Abs'
+      ? Math.max(15, settings.defaultReps)
+      : settings.defaultReps;
+
+    const nextExercise: WorkoutExerciseState = {
+      id: `${template.id}-${Date.now()}`,
+      template,
+      notes: '',
+      restTimerEnabled: settings.autoRestTimer,
+      previousLabel,
+      sets: Array.from({ length: setCount }, (_, index) => ({
+        id: `${template.id}-set-${index + 1}-${Date.now()}`,
+        setNumber: index + 1,
+        weight: '0',
+        reps: reps.toString(),
+        completed: false,
+      })),
+    };
+
+    setExercises((current) => [...current, nextExercise]);
+    setSessionActive(true);
+    setElapsedSeconds((current) => (current === 0 ? 1 : current));
+    closeExercisePicker();
+  };
+
+  const createCustomExercise = () => {
+    const trimmedName = pickerQuery.trim();
+
+    if (!trimmedName) {
+      return;
+    }
+
+    const category = pickerCategory === 'All' ? 'Chest' : pickerCategory;
+
+    addExercise({
+      id: `custom-${Date.now()}`,
+      name: trimmedName,
+      category,
+      focus: 'Custom',
+      equipment: 'Bodyweight',
+    });
+  };
+
+  const updateExerciseNotes = (exerciseId: string, notes: string) => {
+    setExercises((current) =>
+      current.map((exercise) => (exercise.id === exerciseId ? { ...exercise, notes } : exercise)),
+    );
+  };
+
+  const toggleRestTimer = (exerciseId: string) => {
+    setExercises((current) =>
+      current.map((exercise) =>
+        exercise.id === exerciseId
+          ? { ...exercise, restTimerEnabled: !exercise.restTimerEnabled }
+          : exercise,
+      ),
+    );
+  };
+
+  const removeExercise = (exerciseId: string) => {
+    setExercises((current) => current.filter((exercise) => exercise.id !== exerciseId));
+  };
+
+  const addSet = (exerciseId: string) => {
+    setExercises((current) =>
+      current.map((exercise) => {
+        if (exercise.id !== exerciseId) {
+          return exercise;
+        }
+
+        const lastSet = exercise.sets[exercise.sets.length - 1];
+
+        return {
+          ...exercise,
+          sets: [
+            ...exercise.sets,
+            {
+              id: `${exerciseId}-set-${exercise.sets.length + 1}-${Date.now()}`,
+              setNumber: exercise.sets.length + 1,
+              weight: lastSet?.weight || '0',
+              reps: lastSet?.reps || settings.defaultReps.toString(),
+              completed: false,
+            },
+          ],
+        };
+      }),
+    );
+  };
+
+  const updateSet = (exerciseId: string, setId: string, field: 'weight' | 'reps', value: string) => {
+    setExercises((current) =>
+      current.map((exercise) => {
+        if (exercise.id !== exerciseId) {
+          return exercise;
+        }
+
+        return {
+          ...exercise,
+          sets: exercise.sets.map((set) => (set.id === setId ? { ...set, [field]: value } : set)),
+        };
+      }),
+    );
+  };
+
+  const toggleSetCompletion = (exerciseId: string, setId: string) => {
+    setExercises((current) =>
+      current.map((exercise) => {
+        if (exercise.id !== exerciseId) {
+          return exercise;
+        }
+
+        return {
+          ...exercise,
+          sets: exercise.sets.map((set) => (set.id === setId ? { ...set, completed: !set.completed } : set)),
+        };
+      }),
+    );
+  };
+
+  const filteredSections = useMemo(() => {
+    const query = pickerQuery.trim().toLowerCase();
+
+    return exerciseSections
+      .map((section) => ({
+        ...section,
+        data: section.data.filter((exercise) => {
+          const categoryMatch = pickerCategory === 'All' || exercise.category === pickerCategory;
+          const queryMatch =
+            !query ||
+            exercise.name.toLowerCase().includes(query) ||
+            exercise.focus.toLowerCase().includes(query) ||
+            exercise.equipment.toLowerCase().includes(query);
+
+          return categoryMatch && queryMatch;
+        }),
+      }))
+      .filter((section) => section.data.length > 0);
+  }, [pickerCategory, pickerQuery]);
+
+  const totalSets = exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
+  const totalVolume = exercises.reduce((sum, exercise) => {
+    return (
+      sum +
+      exercise.sets.reduce((exerciseVolume, set) => {
+        const weight = Number(set.weight) || 0;
+        const reps = Number(set.reps) || 0;
+        return exerciseVolume + weight * reps;
+      }, 0)
+    );
+  }, 0);
+
+  const formatClock = (totalSeconds: number) => {
+    const safeSeconds = Math.max(0, totalSeconds);
+    const minutes = Math.floor(safeSeconds / 60)
+      .toString()
+      .padStart(2, '0');
+    const seconds = (safeSeconds % 60).toString().padStart(2, '0');
+
+    return `${minutes}:${seconds}`;
+  };
+
+  useEffect(() => {
+    if (!countdownActive) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      setCountdownSeconds((current) => {
+        if (current <= 1) {
+          clearInterval(timer);
+          setCountdownActive(false);
+          Alert.alert('Timer finished', 'Your workout timer has ended.');
+          return 0;
+        }
+
+        return current - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [countdownActive]);
+
+  const renderWorkoutEmptyState = () => (
+    <View style={styles.emptyStateCard}>
+      <View style={styles.emptyIconWrap}>
+        <MaterialCommunityIcons name="weight-lifter" size={34} color={colors.text} />
       </View>
+      <Text variant="headlineSmall" style={styles.emptyTitle}>
+        Get started
+      </Text>
+      <Text variant="bodyMedium" style={styles.emptySubtitle}>
+        Add an exercise to start your workout
+      </Text>
+
+      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]} onPress={openExercisePicker}>
+        <MaterialCommunityIcons name="plus" size={24} color={colors.text} />
+        <Text variant="titleMedium" style={styles.primaryButtonText}>
+          Add Exercise
+        </Text>
+      </Pressable>
+
+      <View style={styles.secondaryButtonRow}>
+        <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]} onPress={openSettings}>
+          <Text variant="titleMedium" style={styles.secondaryButtonText}>
+            Settings
+          </Text>
+        </Pressable>
+        <Pressable style={({ pressed }) => [styles.secondaryButton, styles.destructiveButton, pressed && styles.buttonPressed]} onPress={discardWorkout}>
+          <Text variant="titleMedium" style={styles.destructiveButtonText}>
+            Discard Workout
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const renderExerciseCard = (exercise: WorkoutExerciseState) => (
+    <View key={exercise.id} style={styles.exerciseCard}>
+      <View style={styles.exerciseHeader}>
+        <View style={styles.exerciseHeaderLeft}>
+          <View style={[styles.exerciseAvatar, { backgroundColor: `${categoryColors[exercise.template.category]}22` }]}>
+            <MaterialCommunityIcons name={categoryIcons[exercise.template.category]} size={20} color={categoryColors[exercise.template.category]} />
+          </View>
+          <View style={styles.exerciseHeaderText}>
+            <Text variant="titleMedium" style={styles.exerciseName}>
+              {exercise.template.name}
+            </Text>
+            <Text variant="bodySmall" style={styles.exerciseMeta}>
+              {exercise.template.focus} • {exercise.template.equipment}
+            </Text>
+          </View>
+        </View>
+
+        <Pressable onPress={() => removeExercise(exercise.id)} hitSlop={10}>
+          <MaterialCommunityIcons name="close-circle-outline" size={24} color={colors.mutedText} />
+        </Pressable>
+      </View>
+
+      {/* <TextInput
+        mode="outlined"
+        dense
+        value={exercise.notes}
+        onChangeText={(value) => updateExerciseNotes(exercise.id, value)}
+        placeholder="Add notes here..."
+        placeholderTextColor={colors.mutedText}
+        style={styles.notesInput}
+        outlineStyle={styles.notesOutline}
+        textColor={colors.text}
+        contentStyle={styles.notesContent}
+      /> */}
+
+      {/* <Pressable style={styles.restTimerRow} onPress={() => toggleRestTimer(exercise.id)}>
+        <MaterialCommunityIcons name="timer-outline" size={18} color={colors.secondary} />
+        <Text variant="labelLarge" style={styles.restTimerText}>
+          Rest Timer: {exercise.restTimerEnabled ? 'ON' : 'OFF'}
+        </Text>
+      </Pressable> */}
+
+      <View style={styles.setTableHeader}>
+        <Text style={styles.setHeaderSet}>SET</Text>
+        <Text style={styles.setHeaderPrevious}>PREVIOUS</Text>
+        <Text style={styles.setHeaderInput}>KG</Text>
+        <Text style={styles.setHeaderInput}>REPS</Text>
+        <View style={styles.checkHeaderCell}>
+          <MaterialCommunityIcons name="check" size={18} color={colors.mutedText} />
+        </View>
+      </View>
+
+      {exercise.sets.map((set, index) => {
+        const previousLabel = index === 0
+          ? exercise.previousLabel
+          : `${exercise.sets[index - 1].weight}kg x ${exercise.sets[index - 1].reps}`;
+
+        return (
+          <View key={set.id} style={[styles.setRow, set.completed && styles.setRowCompleted]}>
+            <Text style={styles.setNumber}>{set.setNumber}</Text>
+            <Text style={styles.previousValue}>{previousLabel}</Text>
+            <TextInput
+              mode="flat"
+              value={set.weight}
+              onChangeText={(value) => updateSet(exercise.id, set.id, 'weight', value.replace(/[^0-9.]/g, ''))}
+              keyboardType="decimal-pad"
+              placeholder="0"
+              placeholderTextColor={colors.mutedText}
+              style={styles.compactInput}
+              underlineColor="transparent"
+              activeUnderlineColor="transparent"
+              textColor={colors.text}
+              contentStyle={styles.compactInputContent}
+            />
+            <TextInput
+              mode="flat"
+              value={set.reps}
+              onChangeText={(value) => updateSet(exercise.id, set.id, 'reps', value.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              placeholder="0"
+              placeholderTextColor={colors.mutedText}
+              style={styles.compactInput}
+              underlineColor="transparent"
+              activeUnderlineColor="transparent"
+              textColor={colors.text}
+              contentStyle={styles.compactInputContent}
+            />
+            <Pressable onPress={() => toggleSetCompletion(exercise.id, set.id)} style={styles.checkCell}>
+              <View style={[styles.checkBubble, set.completed && styles.checkBubbleActive]}>
+                <MaterialCommunityIcons name="check" size={14} color={set.completed ? colors.background : colors.mutedText} />
+              </View>
+            </Pressable>
+          </View>
+        );
+      })}
+
+      <Pressable style={({ pressed }) => [styles.addSetButton, pressed && styles.buttonPressed]} onPress={() => addSet(exercise.id)}>
+        <Text variant="titleMedium" style={styles.addSetButtonText}>
+          + Add Set
+        </Text>
+      </Pressable>
+    </View>
+  );
+
+  // const renderActiveWorkout = () => {
+  //   if (!sessionActive) {
+  //     return (
+  //       <View style={styles.page}>
+  //         <View style={styles.screenHeader}>
+  //           <Text variant="labelLarge" style={styles.heroKicker}>
+  //             Gym
+  //           </Text>
+  //         </View>
+
+  //         <View style={styles.heroCard}>
+  //           <View style={styles.heroTitleRow}>
+  //             <MaterialCommunityIcons name="weight-lifter" size={22} color={colors.secondary} />
+  //             <Text variant="headlineSmall" style={styles.heroTitle}>
+  //               Start Workout
+  //             </Text>
+  //           </View>
+  //           <Text variant="bodyMedium" style={styles.heroSubtitle}>
+  //             Build a session from scratch, add exercises, and track every set in real time.
+  //           </Text>
+  //           <Pressable style={({ pressed }) => [styles.heroButton, pressed && styles.heroButtonPressed]} onPress={startWorkout}>
+  //             <Text variant="labelLarge" style={styles.heroButtonText}>
+  //               Start Now
+  //             </Text>
+  //           </Pressable>
+  //         </View>
+
+  //         <View style={styles.grid}>
+  //           <Pressable style={styles.card} onPress={startWorkout}>
+  //             <MaterialCommunityIcons name="clipboard-text-outline" size={28} color={colors.text} />
+  //               <Text variant="titleMedium" style={styles.cardTitle}>
+  //                 My Routines
+  //               </Text>
+  //               <Text variant="bodySmall" style={styles.cardSubtitle}>
+  //                 Your Saved Workout Routines
+  //               </Text>
+  //           </Pressable>
+
+  //           <Pressable style={styles.card} onPress={startWorkout}>
+  //             <MaterialCommunityIcons name="magnify" size={28} color={colors.text} />
+  //             <Text variant="titleMedium" style={styles.cardTitle}>
+  //               Explore Routines
+  //             </Text>
+  //             <Text variant="bodySmall" style={styles.cardSubtitle}>
+  //               Browse ready-made workouts and templates.
+  //             </Text>
+  //           </Pressable>
+  //         </View>
+  //       </View>
+  //     );
+  //   }
+
+  //   return (
+  //     <View style={styles.page}>
+  //       <View style={styles.workoutTopBar}>
+  //         <Pressable onPress={discardWorkout} hitSlop={10}>
+  //           <MaterialCommunityIcons name="chevron-down" size={30} color={colors.text} />
+  //         </Pressable>
+
+  //         <Text variant="titleLarge" style={styles.workoutTitle}>
+  //           Log Workouts
+  //         </Text>
+
+  //         <View style={styles.workoutActions}>
+  //           <Pressable onPress={() => setTimerModalVisible(true)} style={styles.clockBadge} hitSlop={8}>
+  //             {countdownActive ? (
+  //               <Text style={styles.timerBadgeText}>{formatClock(countdownSeconds)}</Text>
+  //             ) : (
+  //               <MaterialCommunityIcons name="timer-outline" size={22} color={colors.text} />
+  //             )}
+  //           </Pressable>
+  //           <Pressable style={({ pressed }) => [styles.finishButton, pressed && styles.buttonPressed]} onPress={finishWorkout}>
+  //             <Text variant="labelLarge" style={styles.finishButtonText}>
+  //               Finish
+  //             </Text>
+  //           </Pressable>
+  //         </View>
+  //       </View>
+
+  //       <View style={styles.summaryCard}>
+  //         <View style={styles.summaryRow}>
+  //           <View style={styles.summaryItem}>
+  //             <Text style={styles.summaryLabel}>Duration</Text>
+  //             <Text style={styles.summaryValue}>{countdownActive ? formatClock(countdownSeconds) : formatClock(elapsedSeconds)}</Text>
+  //           </View>
+  //           <View style={styles.summaryItem}>
+  //             <Text style={styles.summaryLabel}>Volume</Text>
+  //             <Text style={styles.summaryValue}>{Math.round(totalVolume)} kg</Text>
+  //           </View>
+  //           <View style={styles.summaryItem}>
+  //             <Text style={styles.summaryLabel}>Sets</Text>
+  //             <Text style={styles.summaryValue}>{totalSets}</Text>
+  //           </View>
+  //           <View style={styles.summaryIconGroup}>
+  //             <MaterialCommunityIcons name="human-male" size={28} color={colors.text} />
+  //             <MaterialCommunityIcons name="human-female" size={28} color={colors.text} />
+  //           </View>
+  //         </View>
+  //       </View>
+
+  //       {exercises.length === 0 ? renderWorkoutEmptyState() : exercises.map(renderExerciseCard)}
+
+  //       {exercises.length > 0 ? (
+  //         <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]} onPress={openExercisePicker}>
+  //           <MaterialCommunityIcons name="plus" size={24} color={colors.text} />
+  //           <Text variant="titleMedium" style={styles.primaryButtonText}>
+  //             Add Exercise
+  //           </Text>
+  //         </Pressable>
+  //       ) : null}
+
+  //       {exercises.length > 0 ? (
+  //         <View style={styles.secondaryButtonRow}>
+  //           <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]} onPress={openSettings}>
+  //             <Text variant="titleMedium" style={styles.secondaryButtonText}>
+  //               Settings
+  //             </Text>
+  //           </Pressable>
+  //           <Pressable style={({ pressed }) => [styles.secondaryButton, styles.destructiveButton, pressed && styles.buttonPressed]} onPress={discardWorkout}>
+  //             <Text variant="titleMedium" style={styles.destructiveButtonText}>
+  //               Discard Workout
+  //             </Text>
+  //           </Pressable>
+  //         </View>
+  //       ) : null}
+  //     </View>
+  //   );
+  // };
+  const renderActiveWorkout = () => {
+  // 1. Updated condition: Show main screen if not active OR if minimized
+  if (!sessionActive || isMinimized) {
+    return (
+      <View style={[styles.page, { flex: 1 }]}>
+        <View style={styles.screenHeader}>
+          <Text variant="labelLarge" style={styles.heroKicker}>
+            Gym
+          </Text>
+        </View>
+
+        <Pressable style={styles.heroCard} onPress={startWorkout}>
+          <Image source={require('../../assets/workout.png')} style={styles.heroImage} resizeMode="cover" />
+          <View style={styles.heroContent}>
+            <View style={styles.heroTitleRow}>
+              <MaterialCommunityIcons name="weight-lifter" size={22} color={colors.secondary} />
+              <Text variant="headlineSmall" style={styles.heroTitle}>
+                Start Workout
+              </Text>
+            </View>
+            <Text variant="bodyMedium" style={styles.heroSubtitle}>
+              Build a session from scratch, add exercises, and track every set in real time.
+            </Text>
+            <View style={styles.heroButton}>
+              <Text variant="labelLarge" style={styles.heroButtonText}>
+                Start Now
+              </Text>
+            </View>
+          </View>
+        </Pressable>
+
+        <View style={styles.grid}>
+          <Pressable style={styles.card} onPress={() => navigation.navigate('WorkoutPlans')}>
+            <MaterialCommunityIcons name="clipboard-text-outline" size={28} color={colors.text} />
+            <Text variant="titleMedium" style={styles.cardTitle}>
+              My Routines
+            </Text>
+            <Text variant="bodySmall" style={styles.cardSubtitle}>
+              Your Saved Workout Routines
+            </Text>
+          </Pressable>
+
+          <Pressable style={styles.card} onPress={() => navigation.navigate('ExploreRoutines')}>
+            <MaterialCommunityIcons name="magnify" size={28} color={colors.text} />
+            <Text variant="titleMedium" style={styles.cardTitle}>
+              Explore Routines
+            </Text>
+            <Text variant="bodySmall" style={styles.cardSubtitle}>
+              Browse ready-made workouts and templates.
+            </Text>
+          </Pressable>
+        </View>
+
+        <Pressable style={styles.savedRoutinesCard} onPress={() => navigation.navigate('SavedWorkouts')}>
+          <View style={styles.savedRoutinesLeft}>
+            <View style={styles.savedRoutinesIcon}>
+              <MaterialCommunityIcons name="bookmark-check" size={24} color={colors.primary} />
+            </View>
+            <View style={styles.savedRoutinesInfo}>
+              <Text variant="titleMedium" style={styles.cardTitle}>
+                Saved Workouts
+              </Text>
+              <Text variant="bodySmall" style={styles.cardSubtitle}>
+                {savedWorkouts.length} saved session{savedWorkouts.length !== 1 ? 's' : ''}
+              </Text>
+            </View>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={22} color={colors.mutedText} />
+        </Pressable>
+
+        {/* 2. ADDED MINIMIZED BANNER HERE */}
+        {sessionActive && isMinimized && (
+          <Pressable style={styles.minimizedBanner} onPress={() => setIsMinimized(false)}>
+            <View style={styles.minimizeChevron}>
+              <MaterialCommunityIcons name="chevron-up" size={28} color={colors.text} />
+            </View>
+            <View style={styles.minimizedInfo}>
+              <View style={styles.minimizedTitleRow}>
+                <View style={styles.activeDot} />
+                <Text style={styles.minimizedTitle}>
+                  Workout {countdownActive ? formatClock(countdownSeconds) : formatClock(elapsedSeconds)}
+                </Text>
+              </View>
+              <Text style={styles.minimizedSubtitle}>
+                {exercises.length === 0 ? 'No exercise' : `${exercises.length} exercises`}
+              </Text>
+            </View>
+            <Pressable 
+              onPress={() => {
+                Alert.alert('Discard Workout', 'Are you sure you want to permanently discard this workout?', [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Discard', style: 'destructive', onPress: resetWorkout },
+                ]);
+              }} 
+              hitSlop={15}
+            >
+              <MaterialCommunityIcons name="trash-can-outline" size={24} color="#EF4444" />
+            </Pressable>
+          </Pressable>
+        )}
+      </View>
+    );
+  }
+
+  // Active workout view
+  return (
+    <View style={styles.page}>
+      <View style={styles.workoutTopBar}>
+        {/* 3. UPDATED BACK BUTTON TO MINIMIZE INSTEAD OF DISCARD */}
+        <Pressable onPress={() => setIsMinimized(true)} hitSlop={10}>
+          <MaterialCommunityIcons name="chevron-down" size={30} color={colors.text} />
+        </Pressable>
+
+        <Text variant="titleLarge" style={styles.workoutTitle}>
+          Log Workouts
+        </Text>
+
+        <View style={styles.workoutActions}>
+          <Pressable onPress={() => setTimerModalVisible(true)} style={styles.clockBadge} hitSlop={8}>
+            {countdownActive ? (
+              <Text style={styles.timerBadgeText}>{formatClock(countdownSeconds)}</Text>
+            ) : (
+              <MaterialCommunityIcons name="timer-outline" size={22} color={colors.text} />
+            )}
+          </Pressable>
+          <Pressable style={({ pressed }) => [styles.finishButton, pressed && styles.buttonPressed]} onPress={finishWorkout}>
+            <Text variant="labelLarge" style={styles.finishButtonText}>
+              Finish
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.summaryCard}>
+        <View style={styles.summaryRow}>
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Duration</Text>
+            <Text style={styles.summaryValue}>{countdownActive ? formatClock(countdownSeconds) : formatClock(elapsedSeconds)}</Text>
+          </View>
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Volume</Text>
+            <Text style={styles.summaryValue}>{Math.round(totalVolume)} kg</Text>
+          </View>
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Sets</Text>
+            <Text style={styles.summaryValue}>{totalSets}</Text>
+          </View>
+          <View style={styles.summaryIconGroup}>
+            <MaterialCommunityIcons name="human-male" size={28} color={colors.text} />
+            <MaterialCommunityIcons name="human-female" size={28} color={colors.text} />
+          </View>
+        </View>
+      </View>
+
+      {exercises.length === 0 ? renderWorkoutEmptyState() : exercises.map(renderExerciseCard)}
+
+      {exercises.length > 0 ? (
+        <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]} onPress={openExercisePicker}>
+          <MaterialCommunityIcons name="plus" size={24} color={colors.text} />
+          <Text variant="titleMedium" style={styles.primaryButtonText}>
+            Add Exercise
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {exercises.length > 0 ? (
+        <View style={styles.secondaryButtonRow}>
+          <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]} onPress={openSettings}>
+            <Text variant="titleMedium" style={styles.secondaryButtonText}>
+              Settings
+            </Text>
+          </Pressable>
+          <Pressable style={({ pressed }) => [styles.secondaryButton, styles.destructiveButton, pressed && styles.buttonPressed]} onPress={discardWorkout}>
+            <Text variant="titleMedium" style={styles.destructiveButtonText}>
+              Discard Workout
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+return (
+  <ScreenContainer>
+    {renderActiveWorkout()}
+
+      <Modal visible={pickerVisible} animationType="slide" onRequestClose={closeExercisePicker}>
+        <SafeAreaView style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Pressable onPress={closeExercisePicker} hitSlop={10}>
+                <Text variant="titleMedium" style={styles.modalHeaderAction}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Text variant="titleLarge" style={styles.modalTitle}>
+                Add Exercise
+              </Text>
+              <Pressable onPress={createCustomExercise} hitSlop={10}>
+                <Text variant="titleMedium" style={styles.modalHeaderAction}>
+                  Create
+                </Text>
+              </Pressable>
+            </View>
+
+            <TextInput
+              mode="outlined"
+              value={pickerQuery}
+              onChangeText={setPickerQuery}
+              placeholder="Search exercise"
+              placeholderTextColor={colors.mutedText}
+              left={<TextInput.Icon icon="magnify" />}
+              style={styles.searchInput}
+              outlineStyle={styles.searchOutline}
+              textColor={colors.text}
+            />
+
+            <View style={styles.chipRow}>
+              <Pressable
+                style={[styles.filterChip, pickerCategory === 'All' && styles.filterChipActive]}
+                onPress={() => setPickerCategory('All')}
+              >
+                <Text style={[styles.filterChipText, pickerCategory === 'All' && styles.filterChipTextActive]}>All</Text>
+              </Pressable>
+              {workoutCategories.map((category) => (
+                <Pressable
+                  key={category}
+                  style={[styles.filterChip, pickerCategory === category && styles.filterChipActive]}
+                  onPress={() => setPickerCategory(category)}
+                >
+                  <Text style={[styles.filterChipText, pickerCategory === category && styles.filterChipTextActive]}>
+                    {category}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <SectionList
+              sections={filteredSections.length > 0 ? filteredSections : []}
+              keyExtractor={(item) => item.id}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pickerList}
+              keyboardShouldPersistTaps="handled"
+              renderSectionHeader={({ section }) => (
+                <View style={styles.sectionHeader}>
+                  <Text variant="titleMedium" style={styles.sectionTitle}>
+                    {section.title}
+                  </Text>
+                  <Text style={styles.sectionSubtitle}>{section.data.length} exercises</Text>
+                </View>
+              )}
+              renderItem={({ item }) => {
+                const detail = getExerciseDetail(item.name);
+                const imageSource = getExerciseImageSource(item.name, item.category);
+                const imageUri = imageSource.uri;
+                const isSvg = isSvgUrl(imageUri);
+                const isExpanded = expandedPickerExercise === item.id;
+                return (
+                  <View style={styles.pickerCard}>
+                    <View style={styles.pickerCardMain}>
+                      {isSvg ? (
+                        <View style={styles.pickerThumb}>
+                          <SvgUri uri={imageUri} width="100%" height="100%" />
+                        </View>
+                      ) : (
+                        <Image
+                          source={imageSource}
+                          style={styles.pickerThumb}
+                          resizeMode="contain"
+                        />
+                      )}
+                      <Pressable
+                        style={styles.pickerTextBlock}
+                        onPress={() => setExpandedPickerExercise(isExpanded ? null : item.id)}
+                      >
+                        <Text variant="titleMedium" style={styles.pickerRowTitle}>
+                          {item.name}
+                        </Text>
+                        <Text variant="bodySmall" style={styles.pickerRowSubtitle}>
+                          {item.focus} • {item.equipment}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={({ pressed }) => [styles.pickerAddBtn, pressed && { opacity: 0.7 }]}
+                        onPress={() => addExercise(item)}
+                        hitSlop={8}
+                      >
+                        <MaterialCommunityIcons name="plus" size={20} color={colors.background} />
+                      </Pressable>
+                    </View>
+
+                    {isExpanded && (
+                      <View style={styles.pickerDetailSection}>
+                        {isSvg ? (
+                          <View style={styles.pickerDetailImage}>
+                            <SvgUri uri={imageUri} width="100%" height="100%" />
+                          </View>
+                        ) : (
+                          <Image
+                            source={imageSource}
+                            style={styles.pickerDetailImage}
+                            resizeMode="contain"
+                          />
+                        )}
+                        <Text style={styles.pickerDetailTitle}>How to perform:</Text>
+                        {detail.instructions.map((step, idx) => (
+                          <View key={idx} style={styles.pickerInstructionRow}>
+                            <Text style={styles.pickerInstructionNum}>{idx + 1}</Text>
+                            <Text style={styles.pickerInstructionText}>{step}</Text>
+                          </View>
+                        ))}
+                        {detail.tips.length > 0 && (
+                          <>
+                            <Text style={styles.pickerTipsTitle}>Tips:</Text>
+                            {detail.tips.map((tip, idx) => (
+                              <View key={idx} style={styles.pickerTipRow}>
+                                <MaterialCommunityIcons name="lightbulb-outline" size={14} color={colors.warning} />
+                                <Text style={styles.pickerTipText}>{tip}</Text>
+                              </View>
+                            ))}
+                          </>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                );
+              }}
+              ListEmptyComponent={
+                <View style={styles.emptyPickerState}>
+                  <MaterialCommunityIcons name="alert-circle-outline" size={30} color={colors.mutedText} />
+                  <Text variant="titleMedium" style={styles.emptyPickerTitle}>
+                    No exercises found
+                  </Text>
+                  <Text variant="bodySmall" style={styles.emptyPickerSubtitle}>
+                    Try another search term or create a custom exercise.
+                  </Text>
+                </View>
+              }
+            />
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      <Modal visible={timerModalVisible} animationType="none" transparent onRequestClose={() => setTimerModalVisible(false)}>
+        <Pressable style={[styles.modalBackdrop, styles.transparentBackdrop]} onPress={() => setTimerModalVisible(false)}>
+          <View pointerEvents="box-none" style={styles.popoverContainer}>
+            <View style={styles.popoverArrow} />
+            <View style={styles.popoverSheet}>
+              <Text style={styles.popoverTitle}>Set Timer</Text>
+              <View style={{ marginTop: 2 }}>
+                <View style={styles.labeledRow}>
+                  <Text style={styles.popoverLabel}>Hours</Text>
+                  <TextInput
+                    mode="outlined"
+                    value={timerHours}
+                    onChangeText={(t) => setTimerHours(t.replace(/[^0-9]/g, ''))}
+                    placeholder="0"
+                    keyboardType="number-pad"
+                    style={styles.compactTimeInputFull}
+                    outlineStyle={styles.searchOutline}
+                    textColor={colors.text}
+                  />
+                </View>
+                <View style={styles.labeledRow}>
+                  <Text style={styles.popoverLabel}>Minutes</Text>
+                  <TextInput
+                    mode="outlined"
+                    value={timerMinutes}
+                    onChangeText={(t) => setTimerMinutes(t.replace(/[^0-9]/g, ''))}
+                    placeholder="0"
+                    keyboardType="number-pad"
+                    style={styles.compactTimeInputFull}
+                    outlineStyle={styles.searchOutline}
+                    textColor={colors.text}
+                  />
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row',gap : 6, marginTop: spacing.md }}>
+                <Pressable
+                  style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
+                  onPress={() => {
+                    const hrs = Number(timerHours) || 0;
+                    const mins = Number(timerMinutes) || 0;
+                    const total = hrs * 3600 + mins * 60;
+                    if (total <= 0) {
+                      Alert.alert('Invalid duration', 'Please enter a duration greater than 0 minutes.');
+                      return;
+                    }
+
+                    setCountdownSeconds(total);
+                    setCountdownActive(true);
+                    setTimerModalVisible(false);
+                    setSessionActive(true);
+                    setElapsedSeconds((current) => (current === 0 ? 1 : current));
+                  }}
+                >
+                  <Text style={styles.primaryButtonText}>Start</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
+                  onPress={() => {
+                    setCountdownActive(false);
+                    setCountdownSeconds(0);
+                    setTimerModalVisible(false);
+                  }}
+                >
+                  <Text style={styles.secondaryButtonText}>Cancel</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={settingsVisible} animationType="fade" transparent onRequestClose={() => setSettingsVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.settingsSheet}>
+            <View style={styles.modalHeader}>
+              <Pressable onPress={() => setSettingsVisible(false)} hitSlop={10}>
+                <Text variant="titleMedium" style={styles.modalHeaderAction}>
+                  Close
+                </Text>
+              </Pressable>
+              <Text variant="titleLarge" style={styles.modalTitle}>
+                Workout Settings
+              </Text>
+              <View style={{ width: 48 }} />
+            </View>
+
+            
+
+            <View style={styles.settingsBlock}>
+              <Text style={styles.settingsLabel}>Default reps</Text>
+              <View style={styles.settingsRow}>
+                {[8, 10, 12, 15].map((count) => (
+                  <Pressable
+                    key={count}
+                    style={[styles.settingsOption, settings.defaultReps === count && styles.settingsOptionActive]}
+                    onPress={() => setSettings((current) => ({ ...current, defaultReps: count }))}
+                  >
+                    <Text style={[styles.settingsOptionText, settings.defaultReps === count && styles.settingsOptionTextActive]}>
+                      {count}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+            <View style={styles.settingsBlock}>
+  <View style={styles.switchRow}>
+    {/* Add style={{ flex: 1, paddingRight: 12 }} here! */}
+    <View style={{ flex: 1, paddingRight: 12 }}> 
+      <Text style={styles.settingsLabel}>Auto rest timer</Text>
+      <Text style={styles.settingsHint}>Start each new exercise with rest timer enabled.</Text>
+    </View>
+    <Switch
+      value={settings.autoRestTimer}
+      onValueChange={(value) => setSettings((current) => ({ ...current, autoRestTimer: value }))}
+      trackColor={{ false: colors.border, true: colors.primary }}
+      thumbColor={settings.autoRestTimer ? colors.text : colors.mutedText}
+    />
+  </View>
+</View>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
-}
+};
+
 
 const styles = StyleSheet.create({
-  centerContent: {
+  page: {
+    gap: spacing.md,
+    width: '100%',
+    paddingBottom: 96,
+  },
+  screenHeader: {
+    gap: 2,
+  },
+  heroKicker: {
+    color: colors.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+  heroCard: {
+    borderRadius: radius.xl,
+    backgroundColor: 'rgba(59,130,246,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(59,130,246,0.22)',
+    overflow: 'hidden',
+  },
+  heroImage: {
+    width: '100%',
+    height: 140,
+  },
+  heroContent: {
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  heroTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  heroTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+  },
+  heroSubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+  },
+  heroButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+  },
+  heroButtonText: {
+    color: colors.background,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  grid: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  card: {
     flex: 1,
+    minHeight: 118,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  cardTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  cardSubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+  },
+  savedRoutinesCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  savedRoutinesLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  savedRoutinesIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(34,197,94,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
   },
-  message: {
+  savedRoutinesInfo: {
+    gap: 2,
+  },
+  workoutTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  workoutTitle: {
     color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    flex: 1,
     textAlign: 'center',
-    fontWeight: '700',
+  },
+  workoutActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  clockBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  timerBadgeText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+  },
+  // Add these alongside your existing styles
+  minimizedBanner: {
+    position: 'absolute',
+    bottom: 20, // Adjust this value based on your tab bar height
+    left: 0,
+    right: 0,
+    backgroundColor: '#1E232B', // A sleek dark color like in your screenshot
+    borderRadius: radius.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+  },
+  minimizeChevron: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  minimizedInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  minimizedTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  activeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#22C55E', // Green dot
+  },
+  minimizedTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 16,
+  },
+  minimizedSubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 13,
+  },
+  popoverContainer: {
+    position: 'absolute',
+    top: 56,
+    right: 12,
+    width: 220,
+    zIndex: 1000,
+  },
+  popoverArrow: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 8,
+    borderRightWidth: 8,
+    borderBottomWidth: 8,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#0F1115',
+    alignSelf: 'flex-end',
+    marginRight: 16,
+  },
+  popoverSheet: {
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+  },
+  popoverTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  popoverLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+    marginTop: 4,
+  },
+  smallDropdown: {
+    minWidth: 56,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallDropdownText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+  },
+  dropdownList: {
+    position: 'absolute',
+    top: 44,
+    right: 0,
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: 6,
+  },
+  dropdownItem: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  dropdownItemText: {
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+  },
+  compactTimeInput: {
+    minWidth: 72,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: radius.md,
+    backgroundColor: '#0F1115',
+  },
+  compactTimeInputFull: {
+    flex: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: radius.md,
+    backgroundColor: '#0F1115',
+  },
+  labeledRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  
+  finishButton: {
+    backgroundColor: '#0F8BFF',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+  },
+  finishButtonText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  summaryCard: {
+    borderRadius: radius.lg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  summaryItem: {
+    flex: 1,
+    gap: 4,
+  },
+  summaryLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  summaryValue: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 18,
+  },
+  summaryIconGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingLeft: 4,
+  },
+  emptyStateCard: {
+    minHeight: 250,
+    borderRadius: radius.xl,
+    backgroundColor: 'rgba(255,255,255,0.01)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    padding: spacing.md,
+  },
+  emptyIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+  },
+  emptySubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    textAlign: 'center',
+    marginBottom: spacing.xs,
+  },
+  primaryButton: {
+    minHeight: 38,
+    borderRadius: radius.lg,
+    backgroundColor: '#0F8BFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  primaryButtonText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  secondaryButtonRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingBottom: spacing.lg,
+    marginTop:8
+  },
+  secondaryButton: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  secondaryButtonText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  destructiveButton: {
+    backgroundColor: 'rgba(239,68,68,0.08)',
+  },
+  destructiveButtonText: {
+    color: '#F87171',
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  exerciseCard: {
+    gap: 2,
+    padding: spacing.xs,
+    borderRadius: radius.xl,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  exerciseHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  exerciseHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+  },
+  exerciseAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exerciseHeaderText: {
+    flex: 1,
+  },
+  exerciseName: {
+    color: colors.secondary,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  exerciseMeta: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+  },
+  notesInput: {
+    backgroundColor: 'transparent',
+  },
+  notesOutline: {
+    borderColor: 'rgba(255,255,255,0.06)',
+    borderRadius: radius.md,
+  },
+  notesContent: {
+    fontFamily: 'Poppins_400Regular',
+    color: colors.text,
+  },
+  restTimerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  restTimerText: {
+    color: colors.secondary,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  setTableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+  },
+  setHeaderSet: {
+    color: colors.mutedText,
+    fontSize: 12,
+    fontFamily: 'Poppins_600SemiBold',
+    width: 24,
+    textAlign: 'center',
+  },
+  setHeaderPrevious: {
+    color: colors.mutedText,
+    fontSize: 12,
+    fontFamily: 'Poppins_600SemiBold',
+    flex: 1.2,
+  },
+  setHeaderInput: {
+    color: colors.mutedText,
+    fontSize: 12,
+    fontFamily: 'Poppins_600SemiBold',
+    width: 46,
+    textAlign: 'center',
+  },
+  checkHeaderCell: {
+    width: 34,
+    alignItems: 'center',
+  },
+  setRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    borderRadius: radius.md,
+  },
+  setRowCompleted: {
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  setNumber: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    width: 24,
+  },
+  previousValue: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    flex: 1.2,
+  },
+  compactInput: {
+    width: 46,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: radius.sm,
+    borderTopLeftRadius: radius.sm,
+    borderTopRightRadius: radius.sm,
+  },
+  compactInputContent: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    textAlign: 'center',
+    fontSize: 14,
+  },
+  checkCell: {
+    width: 34,
+    alignItems: 'center',
+  },
+  checkBubble: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  checkBubbleActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  addSetButton: {
+    minHeight: 40,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addSetButtonText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  buttonPressed: {
+    opacity: 0.84,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: '#0A0A0B',
+  },
+  transparentBackdrop: {
+    backgroundColor: 'transparent',
+  },
+  modalSheet: {
+    flex: 1,
+    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.md,
+    gap: spacing.md,
+    backgroundColor: '#0A0A0B',
+  },
+  settingsSheet: {
+    marginTop: 'auto',
+    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xl,
+    gap: spacing.md,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  modalHeaderAction: {
+    color: colors.secondary,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  modalTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    textAlign: 'center',
+    flex: 1,
+  },
+  searchInput: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  searchOutline: {
+    borderWidth: 0,
+    borderRadius: radius.lg,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  filterChip: {
+    minHeight: 42,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipActive: {
+    backgroundColor: colors.primary,
+  },
+  filterChipText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  filterChipTextActive: {
+    color: colors.background,
+  },
+  pickerList: {
+    paddingBottom: spacing.xl,
+    gap: spacing.sm,
+  },
+  sectionHeader: {
+    paddingTop: spacing.sm,
+    paddingBottom: 2,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  sectionSubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  pickerCard: {
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    overflow: 'hidden',
+    marginBottom: spacing.sm,
+  },
+  pickerCardMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.sm,
+  },
+  pickerThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.sm,
+    backgroundColor: colors.card,
+  },
+  pickerTextBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  pickerRowTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  pickerRowSubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+  },
+  pickerAddBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerDetailSection: {
+    padding: spacing.md,
+    paddingTop: 0,
+    gap: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.06)',
+  },
+  pickerDetailImage: {
+    width: '100%',
+    height: 140,
+    borderRadius: radius.md,
+    backgroundColor: colors.card,
+    marginBottom: spacing.sm,
+  },
+  pickerDetailTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 13,
+  },
+  pickerInstructionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingVertical: 2,
+  },
+  pickerInstructionNum: {
+    color: colors.primary,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 12,
+    width: 16,
+  },
+  pickerInstructionText: {
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 13,
+    flex: 1,
+    lineHeight: 19,
+  },
+  pickerTipsTitle: {
+    color: colors.warning,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 13,
+    marginTop: spacing.xs,
+  },
+  pickerTipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: 2,
+  },
+  pickerTipText: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+    flex: 1,
+  },
+  emptyPickerState: {
+    minHeight: 160,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xl,
+  },
+  emptyPickerTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  emptyPickerSubtitle: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    textAlign: 'center',
+    maxWidth: 280,
+  },
+  settingsBlock: {
+    gap: spacing.sm,
+  },
+  settingsLabel: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  settingsHint: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    marginTop: 2,
+  },
+  settingsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  settingsOption: {
+    minWidth: 54,
+    minHeight: 42,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsOptionActive: {
+    backgroundColor: colors.primary,
+  },
+  settingsOptionText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  settingsOptionTextActive: {
+    color: colors.background,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
   },
 });

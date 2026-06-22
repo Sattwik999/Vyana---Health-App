@@ -71,7 +71,7 @@ function sleep(ms: number) {
   });
 }
 
-async function sendHuggingFaceRequest(model: string, apiKey: string, messages: FitBuddyChatMessage[]) {
+async function sendHuggingFaceRequest(model: string, apiKey: string, messages: FitBuddyChatMessage[], systemPrompt: string) {
   const response = await fetch(HUGGINGFACE_CHAT_ENDPOINT, {
     method: 'POST',
     headers: {
@@ -83,7 +83,7 @@ async function sendHuggingFaceRequest(model: string, apiKey: string, messages: F
       messages: [
         {
           role: 'system',
-          content: FITBUDDY_PROMPT,
+          content: [FITBUDDY_PROMPT, systemPrompt].filter(Boolean).join('\n\n'),
         },
         ...messages.map((message) => ({
           role: message.role,
@@ -117,7 +117,7 @@ async function sendHuggingFaceRequest(model: string, apiKey: string, messages: F
   return text;
 }
 
-export async function sendFitBuddyMessage(messages: FitBuddyChatMessage[]) {
+export async function sendFitBuddyMessage(messages: FitBuddyChatMessage[], contextPrompt = '') {
   const apiKey = process.env.EXPO_PUBLIC_HF_API_KEY;
 
   if (!apiKey) {
@@ -129,7 +129,7 @@ export async function sendFitBuddyMessage(messages: FitBuddyChatMessage[]) {
 
   for (const model of HUGGINGFACE_MODELS) {
     try {
-      return await sendHuggingFaceRequest(model, apiKey, messages);
+      return await sendHuggingFaceRequest(model, apiKey, messages, contextPrompt);
     } catch (error) {
       lastError = error;
       if (isQuotaError(error)) {
@@ -142,7 +142,7 @@ export async function sendFitBuddyMessage(messages: FitBuddyChatMessage[]) {
         await sleep(1000);
 
         try {
-          return await sendHuggingFaceRequest(model, apiKey, messages);
+          return await sendHuggingFaceRequest(model, apiKey, messages, contextPrompt);
         } catch (retryError) {
           lastError = retryError;
         }

@@ -6,7 +6,7 @@ import { colors } from '../constants/theme';
 import GlassTabBar from '../components/GlassTabBar';
 import { DashboardScreen } from '../screens/DashboardScreen';
 import { GymScreen } from '../screens/GymScreen';
-import { NutritionScreen } from '../screens/NutritionScreen';
+import { ProfileScreen } from '../screens/ProfileScreen';
 import { RoutineScreen } from '../screens/RoutineScreen';
 import { WellnessScreen } from '../screens/WellnessScreen';
 import type { BottomTabParamList } from './types';
@@ -17,8 +17,8 @@ type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 const iconByRoute: Record<keyof BottomTabParamList, IconName> = {
   Dashboard: 'view-dashboard-outline',
   Routine: 'checkbox-marked-circle-outline',
-  Gym: 'dumbbell',
-  Nutrition: 'food-apple-outline',
+  Gym: 'weight-lifter',
+  Profile: 'account-circle-outline',
   Wellness: 'meditation',
 };
 
@@ -41,8 +41,9 @@ export function TabNavigator() {
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
       <Tab.Screen name="Routine" component={RoutineScreen} />
       <Tab.Screen name="Gym" component={GymScreen} />
-      <Tab.Screen name="Nutrition" component={NutritionScreen} />
+      
       <Tab.Screen name="Wellness" component={WellnessScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
 }

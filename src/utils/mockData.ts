@@ -34,32 +34,7 @@ export const weeklyProtein = {
   ],
 };
 
-export const seedRoutineTasks: RoutineTask[] = [
-  {
-    id: 'routine-1',
-    title: 'Morning stretch and water',
-    category: 'morning',
-    completed: true,
-    time: '07:00',
-    recurringDaily: true,
-  },
-  {
-    id: 'routine-2',
-    title: 'Walk after lunch',
-    category: 'afternoon',
-    completed: false,
-    time: '13:15',
-    recurringDaily: true,
-  },
-  {
-    id: 'routine-3',
-    title: 'Evening reflection',
-    category: 'evening',
-    completed: false,
-    time: '20:30',
-    recurringDaily: true,
-  },
-];
+export const seedRoutineTasks: RoutineTask[] = [];
 
 export const seedWorkouts: WorkoutEntry[] = [
   {

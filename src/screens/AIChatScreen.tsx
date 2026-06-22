@@ -1,10 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from 'react';
 import {
-  Animated,
-  Easing,
+  Animated as RNAnimated,
+  Easing as RNEasing,
   Image,
   Keyboard,
   Platform,
@@ -16,248 +16,180 @@ import {
 import { Text } from 'react-native-paper';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  Easing,
+  interpolate,
+  FadeIn,
+  FadeInDown,
+} from 'react-native-reanimated';
 
 import { ScreenContainer } from '../components/ScreenContainer';
 import { ChatInput } from '../components/ChatInput';
-import { LoadingIndicator } from '../components/LoadingIndicator';
+import { MessageBubble } from '../components/MessageBubble';
+import { ThinkingIndicator } from '../components/ThinkingIndicator';
 import { colors, radius, spacing } from '../constants/theme';
+import { getAIContextContext } from '../services/aiContext';
+import { createSession, addMessage, getLatestSession, getMessagesBySession } from '../services/chatHistoryService';
+import { sendFitBuddyMessageStream } from '../services/huggingfaceStream';
 import { sendFitBuddyMessage, type FitBuddyChatMessage } from '../services/huggingface';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import type { RootStackParamList } from '../navigation/types';
 
 const logo = require('../../assets/logo.png');
 
 const welcomeMessage =
-  "Hi , I’m Vyana AI\nYour Personal AI Trainer & Dietitian.\nAsk me anything about meals, calories, workouts, recovery or wellness.";
+  "Your Personal AI Trainer & Dietitian.\nAsk me anything about meals, calories, workouts, recovery or wellness.";
 
-const suggestionPrompts = [
-  'High protein Indian vegetarian breakfast under 500 calories',
-  'Push day workout for 45 minutes with warmup',
-  'Indian meal plan for weight loss and hydration',
-] as const;
-
-function formatMessageTime(timestamp: number) {
-  return new Intl.DateTimeFormat('en', {
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(timestamp));
-}
-
-function renderAssistantMessage(text: string) {
-  const paragraphs = text.split(/\n{2,}/);
-
-  return paragraphs.map((paragraph, paragraphIndex) => {
-    const lines = paragraph.split('\n');
-    const isListBlock = lines.every((line) => /^\s*[-*•]\s+/.test(line.trim()) || line.trim() === '');
-
-    if (isListBlock && lines.some((line) => line.trim())) {
-      return (
-        <View key={`paragraph-${paragraphIndex}`} style={styles.assistantListBlock}>
-          {lines
-            .filter((line) => line.trim())
-            .map((line, lineIndex) => {
-              const itemText = line.trim().replace(/^[-*•]\s+/, '');
-
-              return (
-                <View key={`item-${paragraphIndex}-${lineIndex}`} style={styles.assistantListItem}>
-                  <Text style={styles.assistantBullet}>•</Text>
-                  <Text style={styles.messageText}>{renderInlineMessage(itemText)}</Text>
-                </View>
-              );
-            })}
-        </View>
-      );
-    }
-
-    return (
-      <Text key={`paragraph-${paragraphIndex}`} style={styles.messageText}>
-        {renderInlineMessage(paragraph)}
-        {paragraphIndex < paragraphs.length - 1 ? '\n\n' : ''}
-      </Text>
-    );
-  });
-}
-
-function renderInlineMessage(text: string) {
-  const segments: ReactNode[] = [];
-  const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      segments.push(text.slice(lastIndex, match.index));
-    }
-
-    const token = match[0];
-    const key = `${match.index}-${token}`;
-
-    if (token.startsWith('**')) {
-      segments.push(
-        <Text key={key} style={styles.inlineBold}>
-          {token.slice(2, -2)}
-        </Text>,
-      );
-    } else {
-      segments.push(
-        <Text key={key} style={styles.inlineItalic}>
-          {token.slice(1, -1)}
-        </Text>,
-      );
-    }
-
-    lastIndex = match.index + token.length;
-  }
-
-  if (lastIndex < text.length) {
-    segments.push(text.slice(lastIndex));
-  }
-
-  return segments;
-}
+const suggestionCategories = [] as const;
 
 export function AIChatScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
-  const backgroundPulse = useRef(new Animated.Value(0)).current;
-  const backgroundDrift = useRef(new Animated.Value(0)).current;
+
+  // Background animations (RN Animated for non-layout transforms)
+  const backgroundPulse = useRef(new RNAnimated.Value(0)).current;
+  const backgroundDrift = useRef(new RNAnimated.Value(0)).current;
+
+  // Reanimated values for loading-intensified glow
+  const loadingIntensity = useSharedValue(0);
+
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<FitBuddyChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const [streamText, setStreamText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
+  const { isListening, isTranscribing, startListening, stopListening } = useVoiceInput();
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerShown: false });
+  }, [navigation]);
+
   const apiKeyConfigured = Boolean(process.env.EXPO_PUBLIC_HF_API_KEY);
+
+  // ─── Restore last session on mount ───────────────────────────────────────────
+  useEffect(() => {
+    (async () => {
+      try {
+        const lastSession = await getLatestSession();
+        if (lastSession) {
+          const savedMessages = await getMessagesBySession(lastSession.id);
+          if (savedMessages.length > 0) {
+            setCurrentSessionId(lastSession.id);
+            setMessages(
+              savedMessages.map((m) => ({
+                role: m.role,
+                text: m.text,
+                timestamp: new Date(m.timestamp).getTime(),
+              })),
+            );
+          }
+        }
+      } catch {
+        // Could not restore, start fresh
+      }
+    })();
+  }, []);
+
+  // ─── Background Glow Animations ─────────────────────────────────────────────
+
+  useEffect(() => {
+    if (loading || streaming) {
+      loadingIntensity.value = withRepeat(
+        withSequence(
+          withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.sin) }),
+          withTiming(0.4, { duration: 1200, easing: Easing.inOut(Easing.sin) }),
+        ),
+        -1,
+        false,
+      );
+    } else {
+      loadingIntensity.value = withTiming(0, { duration: 600 });
+    }
+  }, [loading, streaming, loadingIntensity]);
+
+  const intensifiedGlowStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(loadingIntensity.value, [0, 1], [0, 0.5]),
+    transform: [{ scale: interpolate(loadingIntensity.value, [0, 1], [1, 1.2]) }],
+  }));
 
   const topGlowStyle = {
     opacity: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.4, 0.75] }),
     transform: [
-      {
-        scale: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.08] }),
-      },
-      {
-        translateX: backgroundDrift.interpolate({ inputRange: [0, 1], outputRange: [0, 18] }),
-      },
-      {
-        translateY: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }),
-      },
+      { scale: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.08] }) },
+      { translateX: backgroundDrift.interpolate({ inputRange: [0, 1], outputRange: [0, 18] }) },
+      { translateY: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) },
     ],
   };
 
   const bottomGlowStyle = {
     opacity: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0.92] }),
     transform: [
-      {
-        scale: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }),
-      },
-      {
-        translateY: backgroundDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -16] }),
-      },
+      { scale: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) },
+      { translateY: backgroundDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -16] }) },
     ],
   };
 
   const sideGlowStyle = {
     opacity: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.28, 0.58] }),
     transform: [
-      {
-        scale: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.05] }),
-      },
-      {
-        translateX: backgroundDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -12] }),
-      },
-      {
-        translateY: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0, 10] }),
-      },
+      { scale: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.05] }) },
+      { translateX: backgroundDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -12] }) },
+      { translateY: backgroundPulse.interpolate({ inputRange: [0, 1], outputRange: [0, 10] }) },
     ],
   };
 
   useEffect(() => {
     scrollRef.current?.scrollToEnd({ animated: true });
-  }, [messages, loading, error]);
+  }, [messages, loading, streaming, streamText, error]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const onShow = (e: any) => {
-      const h = e.endCoordinates?.height ?? 0;
-      setKeyboardHeight(h);
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     };
-
     const onHide = () => setKeyboardHeight(0);
 
     const showSub = Keyboard.addListener(showEvent, onShow);
     const hideSub = Keyboard.addListener(hideEvent, onHide);
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [insets.bottom]);
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
 
   useEffect(() => {
-    const pulseAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(backgroundPulse, {
-          toValue: 1,
-          duration: 7000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(backgroundPulse, {
-          toValue: 0,
-          duration: 7000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
+    const pulseLoop = RNAnimated.loop(
+      RNAnimated.sequence([
+        RNAnimated.timing(backgroundPulse, { toValue: 1, duration: 7000, easing: RNEasing.inOut(RNEasing.sin), useNativeDriver: true }),
+        RNAnimated.timing(backgroundPulse, { toValue: 0, duration: 7000, easing: RNEasing.inOut(RNEasing.sin), useNativeDriver: true }),
       ]),
     );
-
-    const driftAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(backgroundDrift, {
-          toValue: 1,
-          duration: 10000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(backgroundDrift, {
-          toValue: 0,
-          duration: 10000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
+    const driftLoop = RNAnimated.loop(
+      RNAnimated.sequence([
+        RNAnimated.timing(backgroundDrift, { toValue: 1, duration: 10000, easing: RNEasing.inOut(RNEasing.sin), useNativeDriver: true }),
+        RNAnimated.timing(backgroundDrift, { toValue: 0, duration: 10000, easing: RNEasing.inOut(RNEasing.sin), useNativeDriver: true }),
       ]),
     );
-
-    pulseAnimation.start();
-    driftAnimation.start();
-
-    return () => {
-      pulseAnimation.stop();
-      driftAnimation.stop();
-    };
+    pulseLoop.start();
+    driftLoop.start();
+    return () => { pulseLoop.stop(); driftLoop.stop(); };
   }, [backgroundDrift, backgroundPulse]);
 
-  const welcomeCard = useMemo(
-    () => (
-      <View style={styles.welcomeCard}>
-        {/* <View style={styles.welcomeIconWrap}>
-          <MaterialCommunityIcons name="robot-happy-outline" size={22} color={colors.text} />
-        </View> */}
-        {/* <Text style={styles.welcomeTitle}>Vyana AI Chat</Text> */}
-        <Text style={styles.welcomeText}>{welcomeMessage}</Text>
-      </View>
-    ),
-    [],
-  );
+  // ─── Send Logic with Streaming ───────────────────────────────────────────────
 
-  const handleSend = async () => {
+  const handleSend = useCallback(async () => {
     const trimmed = input.trim();
-    if (!trimmed || loading) {
-      return;
-    }
+    if (!trimmed || loading || streaming) return;
 
     const userMessage: FitBuddyChatMessage = {
       role: 'user',
@@ -269,53 +201,127 @@ export function AIChatScreen() {
     setMessages(nextMessages);
     setInput('');
     setLoading(true);
+    setStreaming(false);
+    setStreamText('');
     setError(null);
 
+    // Session persistence
+    let sessionId = currentSessionId;
+    if (!sessionId) {
+      try {
+        sessionId = await createSession(trimmed);
+        setCurrentSessionId(sessionId);
+      } catch { /* Don't block UX */ }
+    }
+    if (sessionId) {
+      try { await addMessage(sessionId, 'user', trimmed); } catch { }
+    }
+
     try {
-      const reply = await sendFitBuddyMessage(nextMessages);
-      setMessages((current) => [
-        ...current,
-        {
-          role: 'assistant',
-          text: reply,
-          timestamp: Date.now(),
-        },
-      ]);
-    } catch (error) {
-      const fallbackText = "Sorry, I’m having trouble responding right now.";
-      const errorText = error instanceof Error ? error.message : fallbackText;
+      const contextPrompt = await getAIContextContext().catch(() => '');
+
+      // Try streaming first
+      let streamFailed = false;
+      let fullReply = '';
+
+      await new Promise<void>((resolve, reject) => {
+        sendFitBuddyMessageStream(
+          nextMessages,
+          {
+            onToken: (token) => {
+              if (!streaming) {
+                setLoading(false);
+                setStreaming(true);
+              }
+              setStreamText((prev) => prev + token);
+            },
+            onComplete: (text) => {
+              fullReply = text;
+              resolve();
+            },
+            onError: (err) => {
+              streamFailed = true;
+              reject(err);
+            },
+          },
+          contextPrompt,
+        );
+      }).catch(async (streamErr) => {
+        // Fallback to non-streaming
+        setStreaming(false);
+        setStreamText('');
+        try {
+          fullReply = await sendFitBuddyMessage(nextMessages, contextPrompt);
+        } catch (fallbackErr) {
+          throw fallbackErr;
+        }
+      });
+
+      // Finalize message
+      if (fullReply) {
+        setMessages((current) => [
+          ...current,
+          { role: 'assistant', text: fullReply, timestamp: Date.now() },
+        ]);
+        if (sessionId) {
+          try { await addMessage(sessionId, 'assistant', fullReply); } catch { }
+        }
+      }
+    } catch (err) {
+      const fallbackText = "Sorry, I'm having trouble responding right now.";
+      const errorText = err instanceof Error ? err.message : fallbackText;
       setError(errorText);
       setMessages((current) => [
         ...current,
-        {
-          role: 'assistant',
-          text: errorText,
-          timestamp: Date.now(),
-        },
+        { role: 'assistant', text: errorText, timestamp: Date.now() },
       ]);
     } finally {
       setLoading(false);
+      setStreaming(false);
+      setStreamText('');
     }
-  };
+  }, [input, loading, streaming, messages, currentSessionId]);
 
   const clearChat = () => {
     setMessages([]);
     setInput('');
     setLoading(false);
+    setStreaming(false);
+    setStreamText('');
     setError(null);
+    setCurrentSessionId(null);
   };
+
+  const handleVoicePress = useCallback(async () => {
+    if (isListening) {
+      try {
+        const transcription = await stopListening();
+        if (transcription) {
+          setInput((prev) => (prev ? `${prev} ${transcription}` : transcription));
+        }
+      } catch {
+        // Voice input failed silently
+      }
+    } else {
+      try {
+        await startListening();
+      } catch {
+        // Could not start recording
+      }
+    }
+  }, [isListening, startListening, stopListening]);
 
   const handleQuickBack = () => {
     Keyboard.dismiss();
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'HomeTabs' }],
-    });
+    navigation.reset({ index: 0, routes: [{ name: 'HomeTabs' }] });
   };
 
+  // ─── Render ──────────────────────────────────────────────────────────────────
+
   return (
-    <ScreenContainer scrollable={false}>
-      <View style={[styles.container, { paddingTop: insets.top + spacing.sm }]}>
+    <ScreenContainer scrollable={false} edgeToEdge>
+      <View style={styles.container}>
+        {/* Background Layer - stretches behind status bar */}
         <View pointerEvents="none" style={styles.backgroundLayer}>
           <LinearGradient
             colors={['#000000', '#010101', '#030408', '#071036']}
@@ -327,62 +333,70 @@ export function AIChatScreen() {
             locations={[0, 1]}
             style={styles.topSheen}
           />
-          <Animated.View style={[styles.topGlow, topGlowStyle]}>
+          <RNAnimated.View style={[styles.topGlow, topGlowStyle]}>
             <LinearGradient
               colors={['rgba(99,102,241,0.16)', 'rgba(34,211,238,0.08)', 'rgba(0,0,0,0)']}
               style={styles.glowFill}
             />
-          </Animated.View>
-          <Animated.View style={[styles.rightGlow, sideGlowStyle]}>
+          </RNAnimated.View>
+          <RNAnimated.View style={[styles.rightGlow, sideGlowStyle]}>
             <LinearGradient
               colors={['rgba(59,130,246,0.14)', 'rgba(99,102,241,0.08)', 'rgba(0,0,0,0)']}
               style={styles.glowFill}
             />
-          </Animated.View>
-          <Animated.View style={[styles.bottomGlow, bottomGlowStyle]}>
+          </RNAnimated.View>
+          <RNAnimated.View style={[styles.bottomGlow, bottomGlowStyle]}>
             <LinearGradient
               colors={['rgba(37,99,235,0.42)', 'rgba(29,78,216,0.18)', 'rgba(2,6,23,0)']}
+              style={styles.glowFill}
+            />
+          </RNAnimated.View>
+
+          {/* Intensified glow during loading/streaming */}
+          <Animated.View style={[styles.loadingGlow, intensifiedGlowStyle]}>
+            <LinearGradient
+              colors={['rgba(6,182,212,0.5)', 'rgba(37,99,235,0.3)', 'rgba(0,0,0,0)']}
               style={styles.glowFill}
             />
           </Animated.View>
         </View>
 
-        <View style={styles.topBar}>
-          <Pressable onPress={handleQuickBack} style={styles.iconButton}>
-            <MaterialCommunityIcons name="chevron-left" size={22} color={colors.text} />
+        {/* Top Bar */}
+        <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
+          <Pressable onPress={handleQuickBack} style={styles.iconButtonPlain}>
+            <MaterialCommunityIcons name="chevron-left" size={24} color={colors.text} />
           </Pressable>
 
-          <View style={styles.brandWrap}>
-            <View style={styles.brandMark}>
-              <Image source={logo} style={styles.brandLogo} resizeMode="cover" />
-            </View>
-            <View style={styles.titleWrap}>
-              <Text style={styles.title}>Vyana AI</Text>
-              {/* <Text style={styles.subtitle}>nutrition • workouts • wellness</Text> */}
-            </View>
-          </View>
+          <Text style={styles.topBarTitle}>Vyana AI</Text>
 
-          <Pressable onPress={clearChat} style={styles.clearButton}>
-            <MaterialCommunityIcons name="delete-outline" size={18} color={colors.text} />
-            <Text style={styles.clearButtonText}>Clear</Text>
+          <View style={styles.topBarSpacer} />
+
+          <Pressable onPress={() => navigation.navigate('ChatHistory')} style={styles.iconButtonPlain}>
+            <MaterialCommunityIcons name="clock-outline" size={22} color={colors.text} />
+          </Pressable>
+
+          <Pressable onPress={clearChat} style={styles.iconButtonPlain}>
+            <MaterialCommunityIcons name="plus" size={22} color={colors.text} />
           </Pressable>
         </View>
 
-        {!apiKeyConfigured ? (
+        {/* API Key Warning */}
+        {!apiKeyConfigured && (
           <View style={styles.keyNotice}>
             <MaterialCommunityIcons name="key-variant" size={20} color={colors.warning} />
             <Text style={styles.keyNoticeText}>
-              Add EXPO_PUBLIC_HF_API_KEY to your .env file and restart Expo to enable Hugging Face chat.
+              Add EXPO_PUBLIC_HF_API_KEY to your .env file and restart Expo to enable AI chat.
             </Text>
           </View>
-        ) : null}
+        )}
 
+        {/* Chat Area */}
         <View style={styles.chatPanel}>
           <ScrollView
             ref={scrollRef}
             contentContainerStyle={[
               styles.messagesContainer,
-              { paddingBottom: insets.bottom + spacing.md + 120 + keyboardHeight },
+              { paddingBottom: insets.bottom + spacing.md + 130 + keyboardHeight },
               messages.length === 0 && !loading && !error ? styles.messagesContainerEmpty : null,
             ]}
             showsVerticalScrollIndicator={false}
@@ -390,79 +404,108 @@ export function AIChatScreen() {
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
           >
             {messages.length === 0 && !loading && !error ? (
-              <View style={styles.emptyState}>
-                {welcomeCard}
-
-                <View style={styles.suggestionWrap}>
-                  {suggestionPrompts.map((prompt) => (
-                    <Pressable
-                      key={prompt}
-                      onPress={() => setInput(prompt)}
-                      style={({ pressed }) => [styles.suggestionChip, pressed && styles.suggestionChipPressed]}
-                    >
-                      <Text style={styles.suggestionText}>{prompt}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
+              <WelcomeState onSelectPrompt={setInput} />
             ) : (
               <View style={styles.messagesStack}>
-                {error ? (
-                  <View style={styles.errorCard}>
+                {error && (
+                  <Animated.View entering={FadeIn.duration(300)} style={styles.errorCard}>
                     <MaterialCommunityIcons name="alert-circle-outline" size={18} color={colors.danger} />
                     <Text style={styles.errorText}>{error}</Text>
-                  </View>
-                ) : null}
-
-                {messages.map((message, index) =>
-                  message.role === 'user' ? (
-                    <View key={`${message.timestamp}-${index}`} style={styles.userRow}>
-                      <View style={styles.userBubble}>
-                        <Text style={styles.messageText}>{message.text}</Text>
-                        <Text style={styles.timestamp}>{formatMessageTime(message.timestamp)}</Text>
-                      </View>
-                    </View>
-                  ) : (
-                    <View key={`${message.timestamp}-${index}`} style={styles.assistantRow}>
-                      <View style={styles.assistantMark}>
-                        <MaterialCommunityIcons name="star-four-points" size={14} color={colors.text} />
-                      </View>
-                      <View style={styles.assistantTextBlock}>
-                        {renderAssistantMessage(message.text)}
-                        <Text style={styles.timestamp}>{formatMessageTime(message.timestamp)}</Text>
-                      </View>
-                    </View>
-                  ),
+                  </Animated.View>
                 )}
 
-                {loading ? (
-                  <View style={styles.loadingRow}>
-                    <Text style={styles.loadingText}>We are finding the best results for your queries ...</Text>
-                    <LoadingIndicator />
-                  </View>
-                ) : null}
+                {messages.map((message, index) => (
+                  <MessageBubble
+                    key={`${message.timestamp}-${index}`}
+                    role={message.role}
+                    text={message.text}
+                    timestamp={message.timestamp}
+                    index={index}
+                  />
+                ))}
+
+                {/* Streaming in-progress message */}
+                {streaming && streamText && (
+                  <MessageBubble
+                    role="assistant"
+                    text={streamText}
+                    timestamp={Date.now()}
+                    index={messages.length}
+                    isStreaming
+                  />
+                )}
+
+                {/* Thinking animation */}
+                {loading && !streaming && <ThinkingIndicator />}
               </View>
             )}
           </ScrollView>
         </View>
 
+        {/* Input with vignette fade */}
         <View
           pointerEvents="box-none"
-          style={[
-            styles.composerWrap,
-            {
-              bottom: insets.bottom + spacing.sm + keyboardHeight,
-            },
-          ]}
+          style={[styles.composerWrap, { bottom: insets.bottom + spacing.sm + keyboardHeight }]}
         >
-          <View style={styles.composerCard}>
-            <ChatInput value={input} onChangeText={setInput} onSend={handleSend} disabled={loading || !apiKeyConfigured} />
-          </View>
+          <LinearGradient
+            colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.92)', '#000000']}
+            locations={[0, 0.3, 0.7, 1]}
+            style={styles.composerVignette}
+            pointerEvents="none"
+          />
+          <ChatInput
+            value={input}
+            onChangeText={setInput}
+            onSend={handleSend}
+            onVoicePress={handleVoicePress}
+            isListening={isListening}
+            disabled={loading || streaming || !apiKeyConfigured}
+          />
         </View>
       </View>
     </ScreenContainer>
   );
 }
+
+// ─── Welcome State Component ─────────────────────────────────────────────────
+
+function WelcomeState({ onSelectPrompt }: { onSelectPrompt: (text: string) => void }) {
+  const logoScale = useSharedValue(0.9);
+
+  useEffect(() => {
+    logoScale.value = withRepeat(
+      withSequence(
+        withTiming(1.05, { duration: 3000, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0.9, { duration: 3000, easing: Easing.inOut(Easing.sin) }),
+      ),
+      -1,
+      false,
+    );
+  }, [logoScale]);
+
+  const logoAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: logoScale.value }],
+  }));
+
+  return (
+    <Animated.View entering={FadeInDown.duration(500)} style={styles.emptyState}>
+      {/* Hero */}
+      <View style={styles.heroSection}>
+        <Animated.View style={[styles.heroLogoWrap, logoAnimStyle]}>
+          <LinearGradient
+            colors={['rgba(6,182,212,0.15)', 'rgba(37,99,235,0.1)', 'transparent']}
+            style={styles.heroLogoGlow}
+          />
+          <Image source={logo} style={styles.heroLogo} resizeMode="cover" />
+        </Animated.View>
+        <Text style={styles.heroTitle}>What can I help with?</Text>
+        <Text style={styles.heroSubtitle}>{welcomeMessage}</Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+// ─── Styles ──────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   container: {
@@ -472,7 +515,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   backgroundLayer: {
-    ...StyleSheet.absoluteFill,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     overflow: 'hidden',
   },
   topSheen: {
@@ -512,74 +559,39 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     overflow: 'hidden',
   },
+  loadingGlow: {
+    position: 'absolute',
+    left: '5%',
+    bottom: -80,
+    width: 320,
+    height: 320,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+
+  // Top Bar
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.md,
     paddingHorizontal: spacing.md,
   },
-  iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 999,
+  iconButtonPlain: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#161616',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
   },
-  brandWrap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minWidth: 0,
-  },
-  brandMark: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(37,99,235,0.28)',
-    overflow: 'hidden',
-  },
-  brandLogo: {
-    width: 44,
-    height: 44,
-  },
-  titleWrap: {
-    gap: 2,
-    minWidth: 0,
-  },
-  title: {
+  topBarTitle: {
     color: colors.text,
     fontFamily: 'Poppins_700Bold',
     fontSize: 17,
   },
-  subtitle: {
-    color: colors.mutedText,
-    fontFamily: 'Poppins_400Regular',
-    fontSize: 12,
+  topBarSpacer: {
+    flex: 1,
   },
-  clearButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    height: 42,
-    borderRadius: 999,
-    backgroundColor: '#161616',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  clearButtonText: {
-    color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
-    fontSize: 12,
-  },
+
+  // Key Notice
   keyNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -597,11 +609,10 @@ const styles = StyleSheet.create({
     fontFamily: 'Poppins_400Regular',
     lineHeight: 20,
   },
+
+  // Chat Panel
   chatPanel: {
     flex: 1,
-    borderRadius: radius.xl,
-    backgroundColor: 'transparent',
-    borderWidth: 0,
     overflow: 'hidden',
   },
   messagesContainer: {
@@ -613,95 +624,11 @@ const styles = StyleSheet.create({
   messagesContainerEmpty: {
     justifyContent: 'center',
   },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  welcomeCard: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.02)',
-    borderWidth: 0,
-    gap: spacing.sm,
-  },
-  welcomeIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(37,99,235,0.28)',
-  },
-  welcomeTitle: {
-    color: colors.text,
-    fontFamily: 'Poppins_700Bold',
-    fontSize: 16,
-  },
-  welcomeText: {
-    color: colors.text,
-    fontFamily: 'Poppins_400Regular',
-    lineHeight: 22,
-  },
-  suggestionWrap: {
-    gap: spacing.xs,
-  },
-  suggestionChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderWidth: 0,
-  },
-  suggestionChipPressed: {
-    opacity: 0.86,
-  },
-  suggestionText: {
-    color: colors.text,
-    fontFamily: 'Poppins_400Regular',
-    lineHeight: 20,
-  },
   messagesStack: {
     gap: spacing.sm,
   },
-  userRow: {
-    alignItems: 'flex-end',
-    marginVertical: 0,
-  },
-  userBubble: {
-    maxWidth: '92%',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 22,
-    borderTopRightRadius: 8,
-    backgroundColor: 'rgba(37,99,235,0.38)',
-  },
-  assistantRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    marginVertical: 0,
-    paddingRight: 0,
-  },
-  assistantMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderWidth: 0,
-    marginTop: 2,
-  },
-  assistantTextBlock: {
-    flexGrow: 0,
-    flexShrink: 1,
-    maxWidth: '82%',
-    paddingTop: 2,
-    gap: 2,
-  },
+
+  // Error
   errorCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -712,25 +639,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(239,68,68,0.25)',
   },
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  loadingText: {
-    flex: 1,
-    color: colors.mutedText,
-    fontFamily: 'Poppins_400Regular',
-    fontSize: 13,
-    lineHeight: 18,
-  },
   errorText: {
     flex: 1,
     color: colors.text,
     fontFamily: 'Poppins_400Regular',
     lineHeight: 20,
   },
+
+  // Composer
   composerWrap: {
     position: 'absolute',
     left: 0,
@@ -741,48 +657,110 @@ const styles = StyleSheet.create({
     zIndex: 20,
     elevation: 20,
   },
-  composerCard: {
-    padding: spacing.sm,
-    borderRadius: radius.xl + 4,
-    backgroundColor: 'rgba(6, 8, 14, 0.82)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+  composerVignette: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: -spacing.xl,
+    height: 120,
+    pointerEvents: 'none',
+  },
+
+  // ─── Welcome / Empty State ──────────────────────────────────────────────────
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: spacing.xl,
+    paddingHorizontal: spacing.sm,
+  },
+  heroSection: {
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  heroLogoWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
     overflow: 'hidden',
+    marginBottom: spacing.sm,
   },
-  messageText: {
-    color: colors.text,
-    fontFamily: 'Poppins_400Regular',
-    lineHeight: 22,
-    fontSize: 14,
+  heroLogoGlow: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 999,
   },
-  inlineBold: {
+  heroLogo: {
+    width: 72,
+    height: 72,
+    borderRadius: 999,
+  },
+  heroTitle: {
     color: colors.text,
     fontFamily: 'Poppins_700Bold',
+    fontSize: 22,
+    textAlign: 'center',
   },
-  inlineItalic: {
-    color: colors.text,
-    fontFamily: 'Poppins_400Regular',
-    fontStyle: 'italic',
-  },
-  assistantListBlock: {
-    gap: 6,
-  },
-  assistantListItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  assistantBullet: {
-    color: colors.primary,
-    fontFamily: 'Poppins_700Bold',
-    lineHeight: 22,
-    fontSize: 14,
-    marginTop: -1,
-  },
-  timestamp: {
+  heroSubtitle: {
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
-    fontSize: 10,
-    marginTop: 2,
+    fontSize: 14,
+    lineHeight: 22,
+    textAlign: 'center',
+    maxWidth: 300,
+  },
+
+  // Suggestions
+  suggestionsSection: {
+    gap: spacing.lg,
+  },
+  categoryBlock: {
+    gap: spacing.xs,
+  },
+  categoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 4,
+  },
+  categoryEmoji: {
+    fontSize: 14,
+  },
+  categoryLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  categoryChips: {
+    gap: spacing.xs,
+  },
+  suggestionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  suggestionChipPressed: {
+    backgroundColor: 'rgba(6,182,212,0.08)',
+    borderColor: 'rgba(6,182,212,0.15)',
+  },
+  suggestionText: {
+    flex: 1,
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 13,
+    lineHeight: 20,
   },
 });

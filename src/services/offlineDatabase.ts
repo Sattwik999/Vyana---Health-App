@@ -1,0 +1,664 @@
+// import * as SQLite from 'expo-sqlite';
+
+// export type UserProfileRow = {
+//   id: number;
+//   name: string;
+//   age: number;
+//   height: number;
+//   weight: number;
+//   isProfileComplete: number;
+// };
+
+// export type DailyMetricsRow = {
+//   date: string;
+//   steps: number;
+//   calories_burnt: number;
+//   protein_grams: number;
+//   sleep_hours: number;
+// };
+
+// export type DailyMetrics = {
+//   date: string;
+//   steps: number;
+//   caloriesBurnt: number;
+//   proteinGrams: number;
+//   sleepHours: number;
+// };
+
+// export type UserProfileInput = {
+//   name: string;
+//   age: number;
+//   height: number;
+//   weight: number;
+//   isProfileComplete?: boolean;
+// };
+
+// export type DailyMetricsInput = DailyMetricsRow;
+
+// const DATABASE_NAME = 'vyana-health.db';
+
+// let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+// async function getDatabase() {
+//   if (!databasePromise) {
+//     databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME);
+//   }
+
+//   return databasePromise;
+// }
+
+// function toBoolean(value: number | null | undefined) {
+//   return value === 1;
+// }
+
+// function getTodayDateKey(date = new Date()) {
+//   return date.toISOString().slice(0, 10);
+// }
+
+// function mapDailyMetricsRow(row: DailyMetricsRow | null | undefined): DailyMetrics | null {
+//   if (!row) {
+//     return null;
+//   }
+
+//   return {
+//     date: row.date,
+//     steps: row.steps,
+//     caloriesBurnt: row.calories_burnt,
+//     proteinGrams: row.protein_grams,
+//     sleepHours: row.sleep_hours,
+//   };
+// }
+
+// export async function initializeDatabase() {
+//   const database = await getDatabase();
+
+//   await database.execAsync(`
+//     PRAGMA journal_mode = WAL;
+
+//     CREATE TABLE IF NOT EXISTS UserProfile (
+//       id INTEGER PRIMARY KEY NOT NULL,
+//       name TEXT NOT NULL DEFAULT '',
+//       age INTEGER NOT NULL DEFAULT 0,
+//       height REAL NOT NULL DEFAULT 0,
+//       weight REAL NOT NULL DEFAULT 0,
+//       isProfileComplete INTEGER NOT NULL DEFAULT 0
+//     );
+
+//     CREATE TABLE IF NOT EXISTS DailyMetrics (
+//       date TEXT PRIMARY KEY NOT NULL,
+//       steps INTEGER NOT NULL DEFAULT 0,
+//       calories_burnt INTEGER NOT NULL DEFAULT 0,
+//       protein_grams REAL NOT NULL DEFAULT 0,
+//       sleep_hours REAL NOT NULL DEFAULT 0
+//     );
+//   `);
+
+//   const existingProfile = await database.getFirstAsync<{ id: number }>('SELECT id FROM UserProfile WHERE id = 1 LIMIT 1');
+
+//   if (!existingProfile) {
+//     await database.runAsync(
+//       `INSERT INTO UserProfile (id, name, age, height, weight, isProfileComplete)
+//        VALUES (1, '', 0, 0, 0, 0)`,
+//     );
+//   }
+
+//   return database;
+// }
+
+// export async function getUserProfile() {
+//   const database = await initializeDatabase();
+//   const profile = await database.getFirstAsync<UserProfileRow>('SELECT * FROM UserProfile WHERE id = 1 LIMIT 1');
+
+//   if (!profile) {
+//     return null;
+//   }
+
+//   return {
+//     id: profile.id,
+//     name: profile.name,
+//     age: profile.age,
+//     height: profile.height,
+//     weight: profile.weight,
+//     isProfileComplete: toBoolean(profile.isProfileComplete),
+//   };
+// }
+
+// export async function isProfileComplete() {
+//   const profile = await getUserProfile();
+//   return Boolean(profile?.isProfileComplete);
+// }
+
+// export async function saveUserProfile(input: UserProfileInput) {
+//   const database = await initializeDatabase();
+//   await database.runAsync(
+//     `INSERT INTO UserProfile (id, name, age, height, weight, isProfileComplete)
+//      VALUES (1, ?, ?, ?, ?, ?)
+//      ON CONFLICT(id) DO UPDATE SET
+//        name = excluded.name,
+//        age = excluded.age,
+//        height = excluded.height,
+//        weight = excluded.weight,
+//        isProfileComplete = excluded.isProfileComplete`,
+//     [input.name, input.age, input.height, input.weight, input.isProfileComplete === false ? 0 : 1],
+//   );
+// }
+
+// export async function saveDailyMetrics(input: DailyMetricsInput) {
+//   const database = await initializeDatabase();
+
+//   await database.runAsync(
+//     `INSERT INTO DailyMetrics (date, steps, calories_burnt, protein_grams, sleep_hours)
+//      VALUES (?, ?, ?, ?, ?)
+//      ON CONFLICT(date) DO UPDATE SET
+//        steps = excluded.steps,
+//        calories_burnt = excluded.calories_burnt,
+//        protein_grams = excluded.protein_grams,
+//        sleep_hours = excluded.sleep_hours`,
+//     [input.date, input.steps, input.calories_burnt, input.protein_grams, input.sleep_hours],
+//   );
+// }
+
+// export async function getOrCreateTodayMetrics(date = getTodayDateKey()) {
+//   const existing = await getDailyMetrics(date);
+
+//   if (existing) {
+//     return mapDailyMetricsRow(existing);
+//   }
+
+//   const emptyRow: DailyMetricsInput = {
+//     date,
+//     steps: 0,
+//     calories_burnt: 0,
+//     protein_grams: 0,
+//     sleep_hours: 0,
+//   };
+
+//   await saveDailyMetrics(emptyRow);
+
+//   return mapDailyMetricsRow(emptyRow);
+// }
+
+// export async function updateTodayMetrics(patch: Partial<Omit<DailyMetricsInput, 'date'>> & { date?: string }) {
+//   const date = patch.date ?? getTodayDateKey();
+//   const current = (await getDailyMetrics(date)) ?? {
+//     date,
+//     steps: 0,
+//     calories_burnt: 0,
+//     protein_grams: 0,
+//     sleep_hours: 0,
+//   };
+
+//   const nextMetrics: DailyMetricsInput = {
+//     date,
+//     steps: patch.steps ?? current.steps,
+//     calories_burnt: patch.calories_burnt ?? current.calories_burnt,
+//     protein_grams: patch.protein_grams ?? current.protein_grams,
+//     sleep_hours: patch.sleep_hours ?? current.sleep_hours,
+//   };
+
+//   await saveDailyMetrics(nextMetrics);
+
+//   return mapDailyMetricsRow(nextMetrics);
+// }
+
+// export async function getDailyMetrics(date: string) {
+//   const database = await initializeDatabase();
+//   return database.getFirstAsync<DailyMetricsRow>('SELECT * FROM DailyMetrics WHERE date = ? LIMIT 1', [date]);
+// }
+
+// export async function getLatestDailyMetrics() {
+//   const database = await initializeDatabase();
+//   return database.getFirstAsync<DailyMetricsRow>('SELECT * FROM DailyMetrics ORDER BY date DESC LIMIT 1');
+// }
+
+// export async function getLatestDailyMetricsView() {
+//   const row = await getLatestDailyMetrics();
+//   return mapDailyMetricsRow(row);
+// }
+// export async function getWeeklyMetrics() {
+//   const database = await initializeDatabase();
+//   // Fetch the last 7 entries, ordered by date descending (newest first)
+//   const rows = await database.getAllAsync<DailyMetricsRow>(
+//     'SELECT * FROM DailyMetrics ORDER BY date DESC LIMIT 7'
+//   );
+  
+//   // Map the DB rows to our JS object, then reverse it so the graph displays left-to-right (oldest to newest)
+//   return rows.map(mapDailyMetricsRow).reverse();
+// }
+
+import * as SQLite from 'expo-sqlite';
+
+export type UserProfileRow = {
+  id: number;
+  name: string;
+  age: number;
+  gender: string;
+  unitSystem: string;
+  height: number;
+  weight: number;
+  activityLevel: string;
+  goal: string;
+  imageUri: string | null;
+  stepGoal: number;
+  calorieGoal: number;
+  proteinGoal: number;
+  sleepGoal: number;
+  isProfileComplete: number;
+};
+
+export type DailyMetricsRow = {
+  date: string;
+  steps: number;
+  calories_burnt: number;
+  protein_grams: number;
+  sleep_hours: number;
+};
+
+export type DailyMetrics = {
+  date: string;
+  steps: number;
+  caloriesBurnt: number;
+  proteinGrams: number;
+  sleepHours: number;
+};
+
+export type UserProfileInput = {
+  name: string;
+  age: number;
+  gender: string;
+  unitSystem: string;
+  height: number;
+  weight: number;
+  activityLevel: string;
+  goal: string;
+  imageUri?: string | null;
+  stepGoal?: number;
+  calorieGoal?: number;
+  proteinGoal?: number;
+  sleepGoal?: number;
+  isProfileComplete?: boolean;
+};
+
+export type DailyMetricsInput = DailyMetricsRow;
+
+const DATABASE_NAME = 'vyana-health-v2.db';
+
+let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+async function getDatabase() {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME);
+  }
+
+  return databasePromise;
+}
+
+function toBoolean(value: number | null | undefined) {
+  return value === 1;
+}
+
+function getTodayDateKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+function mapDailyMetricsRow(row: DailyMetricsRow | null | undefined): DailyMetrics | null {
+  if (!row) {
+    return null;
+  }
+
+  return {
+    date: row.date,
+    steps: row.steps,
+    caloriesBurnt: row.calories_burnt,
+    proteinGrams: row.protein_grams,
+    sleepHours: row.sleep_hours,
+  };
+}
+
+export async function initializeDatabase() {
+  const database = await getDatabase();
+
+  await database.execAsync(`
+    PRAGMA journal_mode = WAL;
+
+    CREATE TABLE IF NOT EXISTS UserProfile (
+      id INTEGER PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      age INTEGER NOT NULL DEFAULT 0,
+      gender TEXT NOT NULL DEFAULT 'male',
+      unitSystem TEXT NOT NULL DEFAULT 'metric',
+      height REAL NOT NULL DEFAULT 0,
+      weight REAL NOT NULL DEFAULT 0,
+      activityLevel TEXT NOT NULL DEFAULT 'moderate',
+      goal TEXT NOT NULL DEFAULT 'muscle',
+      imageUri TEXT,
+      stepGoal INTEGER NOT NULL DEFAULT 0,
+      calorieGoal INTEGER NOT NULL DEFAULT 0,
+      proteinGoal INTEGER NOT NULL DEFAULT 0,
+      sleepGoal INTEGER NOT NULL DEFAULT 0,
+      isProfileComplete INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS DailyMetrics (
+      date TEXT PRIMARY KEY NOT NULL,
+      steps INTEGER NOT NULL DEFAULT 0,
+      calories_burnt INTEGER NOT NULL DEFAULT 0,
+      protein_grams REAL NOT NULL DEFAULT 0,
+      sleep_hours REAL NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS MealLog (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      meal_name TEXT NOT NULL,
+      protein_grams REAL NOT NULL,
+      logged_at TEXT NOT NULL,
+      date TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS SleepLog (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sleep_hours REAL NOT NULL,
+      date TEXT NOT NULL,
+      logged_at TEXT NOT NULL
+    );
+  `);
+
+  // Migration: add goal columns for users upgrading from older schema
+  const goalColumns = ['stepGoal', 'calorieGoal', 'proteinGoal', 'sleepGoal'];
+  for (const col of goalColumns) {
+    try {
+      await database.runAsync(
+        `ALTER TABLE UserProfile ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`
+      );
+    } catch {
+      // Column already exists — safe to ignore
+    }
+  }
+
+  const existingProfile = await database.getFirstAsync<{ id: number }>('SELECT id FROM UserProfile WHERE id = 1 LIMIT 1');
+
+  if (!existingProfile) {
+    await database.runAsync(
+      `INSERT INTO UserProfile (id, name, age, gender, unitSystem, height, weight, activityLevel, goal, imageUri, stepGoal, calorieGoal, proteinGoal, sleepGoal, isProfileComplete)
+       VALUES (1, '', 0, 'male', 'metric', 0, 0, 'moderate', 'muscle', NULL, 0, 0, 0, 0, 0)`,
+    );
+  }
+
+  return database;
+}
+
+export async function getUserProfile() {
+  const database = await initializeDatabase();
+  const profile = await database.getFirstAsync<UserProfileRow>('SELECT * FROM UserProfile WHERE id = 1 LIMIT 1');
+
+  if (!profile) {
+    return null;
+  }
+
+  return {
+    id: profile.id,
+    name: profile.name,
+    age: profile.age,
+    gender: profile.gender,
+    unitSystem: profile.unitSystem,
+    height: profile.height,
+    weight: profile.weight,
+    activityLevel: profile.activityLevel,
+    goal: profile.goal,
+    imageUri: profile.imageUri,
+    stepGoal: profile.stepGoal ?? 0,
+    calorieGoal: profile.calorieGoal ?? 0,
+    proteinGoal: profile.proteinGoal ?? 0,
+    sleepGoal: profile.sleepGoal ?? 0,
+    isProfileComplete: toBoolean(profile.isProfileComplete),
+  };
+}
+
+export async function isProfileComplete() {
+  const profile = await getUserProfile();
+  return Boolean(profile?.isProfileComplete);
+}
+
+export async function saveUserProfile(input: UserProfileInput) {
+  const database = await initializeDatabase();
+  await database.runAsync(
+    `INSERT INTO UserProfile (id, name, age, gender, unitSystem, height, weight, activityLevel, goal, imageUri, stepGoal, calorieGoal, proteinGoal, sleepGoal, isProfileComplete)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       age = excluded.age,
+       gender = excluded.gender,
+       unitSystem = excluded.unitSystem,
+       height = excluded.height,
+       weight = excluded.weight,
+       activityLevel = excluded.activityLevel,
+       goal = excluded.goal,
+       imageUri = excluded.imageUri,
+       stepGoal = excluded.stepGoal,
+       calorieGoal = excluded.calorieGoal,
+       proteinGoal = excluded.proteinGoal,
+       sleepGoal = excluded.sleepGoal,
+       isProfileComplete = excluded.isProfileComplete`,
+    [
+      input.name, 
+      input.age, 
+      input.gender, 
+      input.unitSystem, 
+      input.height, 
+      input.weight, 
+      input.activityLevel, 
+      input.goal, 
+      input.imageUri ?? null,
+      input.stepGoal ?? 0,
+      input.calorieGoal ?? 0,
+      input.proteinGoal ?? 0,
+      input.sleepGoal ?? 0,
+      input.isProfileComplete === false ? 0 : 1
+    ],
+  );
+}
+
+export async function saveDailyMetrics(input: DailyMetricsInput) {
+  const database = await initializeDatabase();
+
+  await database.runAsync(
+    `INSERT INTO DailyMetrics (date, steps, calories_burnt, protein_grams, sleep_hours)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(date) DO UPDATE SET
+       steps = excluded.steps,
+       calories_burnt = excluded.calories_burnt,
+       protein_grams = excluded.protein_grams,
+       sleep_hours = excluded.sleep_hours`,
+    [input.date, input.steps, input.calories_burnt, input.protein_grams, input.sleep_hours],
+  );
+}
+
+export async function getOrCreateTodayMetrics(date = getTodayDateKey()) {
+  const existing = await getDailyMetrics(date);
+
+  if (existing) {
+    return mapDailyMetricsRow(existing);
+  }
+
+  const emptyRow: DailyMetricsInput = {
+    date,
+    steps: 0,
+    calories_burnt: 0,
+    protein_grams: 0,
+    sleep_hours: 0,
+  };
+
+  await saveDailyMetrics(emptyRow);
+
+  return mapDailyMetricsRow(emptyRow);
+}
+
+export async function updateTodayMetrics(patch: Partial<Omit<DailyMetricsInput, 'date'>> & { date?: string }) {
+  const date = patch.date ?? getTodayDateKey();
+  const current = (await getDailyMetrics(date)) ?? {
+    date,
+    steps: 0,
+    calories_burnt: 0,
+    protein_grams: 0,
+    sleep_hours: 0,
+  };
+
+  const nextMetrics: DailyMetricsInput = {
+    date,
+    steps: patch.steps ?? current.steps,
+    calories_burnt: patch.calories_burnt ?? current.calories_burnt,
+    protein_grams: patch.protein_grams ?? current.protein_grams,
+    sleep_hours: patch.sleep_hours ?? current.sleep_hours,
+  };
+
+  await saveDailyMetrics(nextMetrics);
+
+  return mapDailyMetricsRow(nextMetrics);
+}
+
+export async function getDailyMetrics(date: string) {
+  const database = await initializeDatabase();
+  return database.getFirstAsync<DailyMetricsRow>('SELECT * FROM DailyMetrics WHERE date = ? LIMIT 1', [date]);
+}
+
+export async function getLatestDailyMetrics() {
+  const database = await initializeDatabase();
+  return database.getFirstAsync<DailyMetricsRow>('SELECT * FROM DailyMetrics ORDER BY date DESC LIMIT 1');
+}
+
+export async function getLatestDailyMetricsView() {
+  const row = await getLatestDailyMetrics();
+  return mapDailyMetricsRow(row);
+}
+
+export async function getWeeklyMetrics() {
+  const database = await initializeDatabase();
+  // Fetch the last 7 entries, ordered by date descending (newest first)
+  const rows = await database.getAllAsync<DailyMetricsRow>(
+    'SELECT * FROM DailyMetrics ORDER BY date DESC LIMIT 7'
+  );
+  
+  // Map the DB rows to our JS object, then reverse it so the graph displays left-to-right (oldest to newest)
+  return rows.map(mapDailyMetricsRow).reverse();
+}
+
+
+// --- MealLog ---
+
+export type MealLogEntry = {
+  id: number;
+  meal_name: string;
+  protein_grams: number;
+  logged_at: string;
+  date: string;
+};
+
+export async function insertMealLog(
+  mealName: string,
+  proteinGrams: number,
+  date?: string
+): Promise<void> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  const loggedAt = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO MealLog (meal_name, protein_grams, logged_at, date) VALUES (?, ?, ?, ?)`,
+    [mealName, proteinGrams, loggedAt, dateKey]
+  );
+}
+
+export async function getMealLogsByDate(date?: string): Promise<MealLogEntry[]> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  return db.getAllAsync<MealLogEntry>(
+    `SELECT * FROM MealLog WHERE date = ? ORDER BY logged_at DESC`,
+    [dateKey]
+  );
+}
+
+export async function deleteMealLog(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM MealLog WHERE id = ?`, [id]);
+}
+
+// --- SleepLog ---
+
+export type SleepLogEntry = {
+  id: number;
+  sleep_hours: number;
+  date: string;
+  logged_at: string;
+};
+
+export async function insertSleepLog(
+  sleepHours: number,
+  date?: string
+): Promise<void> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  const loggedAt = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO SleepLog (sleep_hours, logged_at, date) VALUES (?, ?, ?)`,
+    [sleepHours, loggedAt, dateKey]
+  );
+}
+
+export async function getSleepLogsByDate(date?: string): Promise<SleepLogEntry[]> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  return db.getAllAsync<SleepLogEntry>(
+    `SELECT * FROM SleepLog WHERE date = ? ORDER BY logged_at DESC`,
+    [dateKey]
+  );
+}
+
+export async function getTotalSleepByDate(date?: string): Promise<number> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  const result = await db.getFirstAsync<{ total: number }>(
+    `SELECT COALESCE(SUM(sleep_hours), 0) as total FROM SleepLog WHERE date = ?`,
+    [dateKey]
+  );
+  return result?.total ?? 0;
+}
+
+// --- Protein History (past N days) ---
+
+export type DailyProteinSummary = {
+  date: string;
+  totalGrams: number;
+  meals: MealLogEntry[];
+};
+
+export async function getProteinHistory(days: number = 7): Promise<DailyProteinSummary[]> {
+  const db = await getDatabase();
+  const results: DailyProteinSummary[] = [];
+
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dateKey = getTodayDateKey(d);
+    const meals = await db.getAllAsync<MealLogEntry>(
+      `SELECT * FROM MealLog WHERE date = ? ORDER BY logged_at DESC`,
+      [dateKey]
+    );
+    const totalGrams = meals.reduce((sum, m) => sum + m.protein_grams, 0);
+    results.push({ date: dateKey, totalGrams, meals });
+  }
+
+  return results;
+}
+
+export async function deleteSleepLog(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM SleepLog WHERE id = ?`, [id]);
+}
+
+export async function getSleepLogsByDateWithId(date?: string): Promise<SleepLogEntry[]> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  return db.getAllAsync<SleepLogEntry>(
+    `SELECT * FROM SleepLog WHERE date = ? ORDER BY logged_at DESC`,
+    [dateKey]
+  );
+}

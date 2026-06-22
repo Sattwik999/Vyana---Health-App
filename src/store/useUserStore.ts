@@ -5,7 +5,8 @@ import type { UserProfile } from '../types/models';
 type UserState = {
   user: UserProfile | null;
   setUser: (user: UserProfile | null) => void;
-  updateGoals: (goals: Pick<UserProfile, 'stepGoal' | 'calorieGoal' | 'proteinGoal' | 'waterGoal' | 'sleepGoal'>) => void;
+
+  updateGoals: (goals: Partial<Pick<UserProfile, 'stepGoal' | 'calorieGoal' | 'proteinGoal' | 'waterGoal' | 'sleepGoal'>>) => void;
 };
 
 const defaultUser: UserProfile = {

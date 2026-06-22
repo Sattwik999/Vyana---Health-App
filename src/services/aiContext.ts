@@ -1,0 +1,109 @@
+import {
+  getLatestDailyMetrics,
+  getUserProfile,
+  getMealLogsByDate,
+  getSleepLogsByDate,
+} from './offlineDatabase';
+
+function formatValue(value: unknown, fallback = 'Not available') {
+  if (value === null || value === undefined || value === '') {
+    return fallback;
+  }
+  return String(value);
+}
+
+export async function getAIContextContext() {
+  const [profile, metrics, mealLogs, sleepLogs] = await Promise.all([
+    getUserProfile(),
+    getLatestDailyMetrics(),
+    getMealLogsByDate().catch(() => []),
+    getSleepLogsByDate().catch(() => []),
+  ]);
+
+  // ─── User Profile ──────────────────────────────────────────────────────────
+  const profileSection = profile
+    ? [
+        `Name: ${formatValue(profile.name)}`,
+        `Age: ${formatValue(profile.age)}`,
+        `Height: ${formatValue(profile.height)} cm`,
+        `Weight: ${formatValue(profile.weight)} kg`,
+        `Activity level: ${formatValue(profile.activityLevel)}`,
+        `Goal: ${formatValue(profile.goal)}`,
+      ].join('\n')
+    : 'No stored user profile yet.';
+
+  // ─── Goals ─────────────────────────────────────────────────────────────────
+  const goalsSection = profile
+    ? [
+        `Daily step goal: ${profile.stepGoal ?? 'Not set'}`,
+        `Daily calorie burn goal: ${profile.calorieGoal ?? 'Not set'}`,
+        `Daily protein goal: ${profile.proteinGoal ? `${profile.proteinGoal}g` : 'Not set'}`,
+        `Daily sleep goal: ${profile.sleepGoal ? `${profile.sleepGoal} hours` : 'Not set'}`,
+      ].join('\n')
+    : 'No goals set.';
+
+  // ─── Daily Metrics (latest aggregated) ─────────────────────────────────────
+  const metricsSection = metrics
+    ? [
+        `Date: ${metrics.date}`,
+        `Steps: ${formatValue(metrics.steps)}`,
+        `Calories burnt: ${formatValue(metrics.calories_burnt)}`,
+        `Protein consumed: ${formatValue(metrics.protein_grams)}g`,
+        `Sleep: ${formatValue(metrics.sleep_hours)} hours`,
+      ].join('\n')
+    : 'No daily metrics saved yet.';
+
+  // ─── Today's Protein Intake (individual meals) ─────────────────────────────
+  let proteinSection = 'No meals logged today.';
+  if (mealLogs.length > 0) {
+    const totalProtein = mealLogs.reduce((sum, m) => sum + (m.protein_grams ?? 0), 0);
+    const mealList = mealLogs
+      .map((m) => `  - ${m.meal_name}: ${m.protein_grams}g protein`)
+      .join('\n');
+    const goalText = profile?.proteinGoal
+      ? ` (goal: ${profile.proteinGoal}g, ${totalProtein >= profile.proteinGoal ? 'met ✓' : `${profile.proteinGoal - totalProtein}g remaining`})`
+      : '';
+    proteinSection = `Total protein today: ${totalProtein.toFixed(1)}g${goalText}\nMeals logged:\n${mealList}`;
+  }
+
+  // ─── Today's Sleep Data ────────────────────────────────────────────────────
+  let sleepSection = 'No sleep logged today.';
+  if (sleepLogs.length > 0) {
+    const totalSleep = sleepLogs.reduce((sum, s) => sum + (s.sleep_hours ?? 0), 0);
+    const goalText = profile?.sleepGoal
+      ? ` (goal: ${profile.sleepGoal}h, ${totalSleep >= profile.sleepGoal ? 'met ✓' : `${(profile.sleepGoal - totalSleep).toFixed(1)}h short`})`
+      : '';
+    sleepSection = `Total sleep today: ${totalSleep.toFixed(1)} hours${goalText}`;
+    if (sleepLogs.length > 1) {
+      const entries = sleepLogs.map((s) => `  - ${s.sleep_hours}h`).join('\n');
+      sleepSection += `\nSleep entries:\n${entries}`;
+    }
+  }
+
+  return [
+    'Use the following user context to personalize health, nutrition, and fitness advice.',
+    '',
+    '## User Profile',
+    profileSection,
+    '',
+    '## Daily Goals',
+    goalsSection,
+    '',
+    '## Latest Daily Metrics',
+    metricsSection,
+    '',
+    '## Today\'s Protein Intake',
+    proteinSection,
+    '',
+    '## Today\'s Sleep',
+    sleepSection,
+    '',
+    '## Instructions',
+    '- Use the protein and sleep data to give personalized recommendations.',
+    '- If protein intake is below goal, suggest high-protein meals or snacks.',
+    '- If sleep is below goal, suggest sleep improvement tips.',
+    '- Reference their actual numbers when giving advice (e.g. "You\'ve had 45g protein so far, you need 85g more").',
+    '- Tailor workout intensity based on sleep quality.',
+    '- Follow health and safety rules. Never diagnose medical conditions.',
+  ].join('\n');
+}

@@ -82,7 +82,7 @@ export async function getDashboardWeather(): Promise<WeatherSummary | null> {
     const reverseJson = (await reverseResponse.json()) as OpenMeteoReverseGeocodeResponse;
 
     const city = reverseJson.results?.[0];
-    const locationName = [city?.name, city?.admin1].filter(Boolean).join(', ') || city?.country || 'Nearby';
+    const locationName = [city?.name, city?.admin1].filter(Boolean).join(', ') || city?.country || 'Local Area';
 
     const currentTimeKey = weatherJson.hourly?.time?.[0];
     const rainProbability = weatherJson.hourly?.precipitation_probability?.[0] ?? 0;

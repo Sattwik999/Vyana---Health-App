@@ -4,11 +4,20 @@ export type BottomTabParamList = {
   Dashboard: undefined;
   Routine: undefined;
   Gym: undefined;
-  Nutrition: undefined;
+  Profile: undefined;
   Wellness: undefined;
 };
 
 export type RootStackParamList = {
   HomeTabs: NavigatorScreenParams<BottomTabParamList>;
   AIChat: undefined;
+  ChatHistory: undefined;
+  ChatHistoryDetail: { sessionId: string };
+  Pomodoro: undefined;
+  WorkoutPlans: undefined;
+  ExploreRoutines: undefined;
+  CreateWorkoutPlan: undefined;
+  WorkoutPlanDetail: { planId: string };
+  SavedWorkouts: undefined;
+  EditProfile: undefined;
 };

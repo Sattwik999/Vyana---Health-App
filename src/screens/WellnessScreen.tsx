@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from 'react-native-paper';
 import { useNavigation } from '@react-navigation/native';
 import { useAudioPlayer } from 'expo-audio';
@@ -250,35 +250,41 @@ export function WellnessScreen() {
         </View>
 
         <View style={styles.heroRow}>
-          <View style={styles.hero}>
-            <Text variant="headlineSmall" style={styles.heroTitle}>
-              Meditation Room
-            </Text>
-            <Text variant="bodyMedium" style={styles.heroSubtitle}>
-              Choose a time, enter the room, and follow a gentle OM-led meditation.
-            </Text>
-            <Pressable onPress={() => openRoom('meditation')} style={({ pressed }) => [styles.heroButton, pressed && styles.heroButtonPressed]}>
-              <MaterialCommunityIcons name="meditation" size={22} color={colors.background} />
-              <Text variant="labelLarge" style={styles.heroButtonText}>
-                Meditate
+          <Pressable style={styles.hero} onPress={() => openRoom('meditation')}>
+            <Image source={require('../../assets/meditation.png')} style={styles.heroImage} resizeMode="cover" />
+            <View style={styles.heroContent}>
+              <Text variant="headlineSmall" style={styles.heroTitle}>
+                Meditation Room
               </Text>
-            </Pressable>
-          </View>
+              <Text variant="bodyMedium" style={styles.heroSubtitle}>
+                Choose a time, enter the room, and follow a gentle OM-led meditation.
+              </Text>
+              <View style={styles.heroButton}>
+                <MaterialCommunityIcons name="meditation" size={22} color={colors.background} />
+                <Text variant="labelLarge" style={styles.heroButtonText}>
+                  Meditate
+                </Text>
+              </View>
+            </View>
+          </Pressable>
 
-          <View style={styles.hero}>
-            <Text variant="headlineSmall" style={styles.heroTitle}>
-              Yoga Room
-            </Text>
-            <Text variant="bodyMedium" style={styles.heroSubtitle}>
-              Choose a time, enter the room, and follow a gentle OM-led yoga flow.
-            </Text>
-            <Pressable onPress={() => openRoom('yoga')} style={({ pressed }) => [styles.heroButton, pressed && styles.heroButtonPressed]}>
-              <MaterialCommunityIcons name="yoga" size={22} color={colors.background} />
-              <Text variant="labelLarge" style={styles.heroButtonText}>
-                Practice
+          <Pressable style={styles.hero} onPress={() => openRoom('yoga')}>
+            <Image source={require('../../assets/yoga.png')} style={styles.heroImage} resizeMode="cover" />
+            <View style={styles.heroContent}>
+              <Text variant="headlineSmall" style={styles.heroTitle}>
+                Yoga Room
               </Text>
-            </Pressable>
-          </View>
+              <Text variant="bodyMedium" style={styles.heroSubtitle}>
+                Choose a time, enter the room, and follow a gentle OM-led yoga flow.
+              </Text>
+              <View style={styles.heroButton}>
+                <MaterialCommunityIcons name="yoga" size={22} color={colors.background} />
+                <Text variant="labelLarge" style={styles.heroButtonText}>
+                  Practice
+                </Text>
+              </View>
+            </View>
+          </Pressable>
         </View>
       </ScreenContainer>
     );
@@ -493,11 +499,18 @@ export function WellnessScreen() {
 
 const styles = StyleSheet.create({
   hero: {
-    padding: spacing.lg,
     borderRadius: radius.xl,
     backgroundColor: 'rgba(59,130,246,0.1)',
     borderWidth: 1,
     borderColor: 'rgba(59,130,246,0.22)',
+    overflow: 'hidden',
+  },
+  heroImage: {
+    width: '100%',
+    height: 140,
+  },
+  heroContent: {
+    padding: spacing.lg,
     gap: spacing.sm,
   },
   heroRow: {
@@ -512,7 +525,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 1,
     fontFamily: 'Poppins_600SemiBold',
-    fontSize: 11,
+    fontSize: 14,
   },
   heroTitle: {
     color: colors.text,
