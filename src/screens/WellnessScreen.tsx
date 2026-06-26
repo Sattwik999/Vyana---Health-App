@@ -1,14 +1,37 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Image,
+  ImageBackground,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { Text, TextInput } from 'react-native-paper';
 import { useNavigation } from '@react-navigation/native';
 import { useAudioPlayer } from 'expo-audio';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
+import {
+  insertMeditationLog,
+  getMeditationHistory,
+  type MeditationLogEntry,
+} from '../services/offlineDatabase';
 
 const meditationDurations = [5, 10, 15, 20] as const;
+const moodOptions = [
+  { key: 'great', label: 'Great', icon: 'emoticon-excited-outline' },
+  { key: 'good', label: 'Good', icon: 'emoticon-happy-outline' },
+  { key: 'okay', label: 'Okay', icon: 'emoticon-neutral-outline' },
+  { key: 'low', label: 'Low', icon: 'emoticon-sad-outline' },
+] as const;
+
 const breathCycle = [
   { id: 'inhale', label: 'Inhale', seconds: 4, hint: 'Fill the lungs softly' },
   { id: 'hold', label: 'Hold', seconds: 4, hint: 'Stay steady and relaxed' },
@@ -23,7 +46,6 @@ function formatTime(totalSeconds: number) {
     .toString()
     .padStart(2, '0');
   const seconds = (safeSeconds % 60).toString().padStart(2, '0');
-
   return `${minutes}:${seconds}`;
 }
 
@@ -35,6 +57,7 @@ function getCycleStep(elapsedSeconds: number) {
     runningTotal += step.seconds;
     if (position < runningTotal) {
       return {
+        id: step.id,
         label: step.label,
         hint: step.hint,
         secondsLeft: runningTotal - position,
@@ -44,6 +67,7 @@ function getCycleStep(elapsedSeconds: number) {
 
   const lastStep = breathCycle[breathCycle.length - 1];
   return {
+    id: lastStep.id,
     label: lastStep.label,
     hint: lastStep.hint,
     secondsLeft: lastStep.seconds,
@@ -52,23 +76,41 @@ function getCycleStep(elapsedSeconds: number) {
 
 export function WellnessScreen() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const omPlayer = useAudioPlayer(require('../../assets/om.mp3'));
   const [roomOpen, setRoomOpen] = useState<null | 'meditation' | 'yoga'>(null);
   const [selectedMinutes, setSelectedMinutes] = useState<(typeof meditationDurations)[number]>(10);
   const [remainingSeconds, setRemainingSeconds] = useState(selectedMinutes * 60);
   const [isMeditating, setIsMeditating] = useState(false);
   const [sessionFinished, setSessionFinished] = useState(false);
+  const [selectedMood, setSelectedMood] = useState<string | null>(null);
+  const [sessionSaved, setSessionSaved] = useState(false);
+  const [recentSessions, setRecentSessions] = useState<MeditationLogEntry[]>([]);
+
+  // Animated values
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const glowAnim = useRef(new Animated.Value(0.5)).current;
+
+  const loadRecentSessions = async () => {
+    try {
+      const logs = await getMeditationHistory(7);
+      setRecentSessions(logs);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    void loadRecentSessions();
+  }, []);
 
   const resetOmPlayer = async () => {
     try {
-      if (!omPlayer.isLoaded) {
-        return;
-      }
-
+      if (!omPlayer.isLoaded) return;
       omPlayer.pause();
       await omPlayer.seekTo(0);
     } catch {
-      // The player may already be released when navigating away.
+      // Player may be released
     }
   };
 
@@ -81,11 +123,8 @@ export function WellnessScreen() {
     navigation.setOptions({
       tabBarStyle: roomOpen ? { display: 'none' } : undefined,
     });
-
     return () => {
-      navigation.setOptions({
-        tabBarStyle: undefined,
-      });
+      navigation.setOptions({ tabBarStyle: undefined });
     };
   }, [navigation, roomOpen]);
 
@@ -101,10 +140,56 @@ export function WellnessScreen() {
     }
   }, [isMeditating, selectedMinutes, sessionFinished]);
 
+  // Pulse animation for OM orb
   useEffect(() => {
-    if (!isMeditating) {
-      return undefined;
+    if (isMeditating) {
+      const pulse = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, {
+            toValue: 1.15,
+            duration: 4000,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseAnim, {
+            toValue: 1,
+            duration: 4000,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      const glow = Animated.loop(
+        Animated.sequence([
+          Animated.timing(glowAnim, {
+            toValue: 1,
+            duration: 4000,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+          Animated.timing(glowAnim, {
+            toValue: 0.5,
+            duration: 4000,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      pulse.start();
+      glow.start();
+      return () => {
+        pulse.stop();
+        glow.stop();
+      };
+    } else {
+      pulseAnim.setValue(1);
+      glowAnim.setValue(0.5);
     }
+  }, [isMeditating]);
+
+  // Timer countdown
+  useEffect(() => {
+    if (!isMeditating) return undefined;
     const timer = setInterval(() => {
       setRemainingSeconds((current) => {
         if (current <= 1) {
@@ -113,11 +198,9 @@ export function WellnessScreen() {
           void resetOmPlayer();
           return 0;
         }
-
         return current - 1;
       });
     }, 1000);
-
     return () => clearInterval(timer);
   }, [isMeditating]);
 
@@ -129,14 +212,17 @@ export function WellnessScreen() {
     setRoomOpen(room);
     setIsMeditating(false);
     setSessionFinished(false);
+    setSessionSaved(false);
+    setSelectedMood(null);
     setRemainingSeconds(selectedMinutes * 60);
   };
 
   const startMeditation = async () => {
     setRemainingSeconds(selectedMinutes * 60);
     setSessionFinished(false);
+    setSessionSaved(false);
+    setSelectedMood(null);
     setIsMeditating(true);
-
     omPlayer.seekTo(0).catch(() => undefined);
     omPlayer.play();
   };
@@ -145,8 +231,15 @@ export function WellnessScreen() {
     setIsMeditating(false);
     setSessionFinished(false);
     setRemainingSeconds(selectedMinutes * 60);
-
     await resetOmPlayer();
+  };
+
+  const saveSession = async () => {
+    if (!selectedMood) return;
+    const actualMinutes = Math.round(elapsedSeconds / 60) || selectedMinutes;
+    await insertMeditationLog(actualMinutes, selectedMood);
+    setSessionSaved(true);
+    await loadRecentSessions();
   };
 
   const closeRoom = async () => {
@@ -154,7 +247,7 @@ export function WellnessScreen() {
     setRoomOpen(null);
   };
 
-  // Yoga-specific state
+  // ─── Yoga state ──────────────────────────────────────────────────────────────
   const [age, setAge] = useState('');
   const [weight, setWeight] = useState('');
   const [purpose, setPurpose] = useState<'flexibility' | 'strength' | 'relaxation'>('flexibility');
@@ -162,12 +255,9 @@ export function WellnessScreen() {
   const [currentPoseIndex, setCurrentPoseIndex] = useState(0);
   const [yogaRemainingSeconds, setYogaRemainingSeconds] = useState(0);
   const [isPracticingYoga, setIsPracticingYoga] = useState(false);
-  const [yogaSessionFinished, setYogaSessionFinished] = useState(false);
 
   function generateYogaPlan(ageNum: number, weightNum: number, purposeType: string) {
-    // Simple heuristic: reduce durations for older users or higher weight
     const intensityModifier = ageNum >= 60 || weightNum >= 100 ? 0.8 : ageNum >= 45 || weightNum >= 85 ? 0.9 : 1;
-
     const basePlans: Record<string, Array<{ name: string; duration: number; desc: string }>> = {
       flexibility: [
         { name: 'Child Pose (Balasana)', duration: Math.round(60 * intensityModifier), desc: 'Gentle stretch to start' },
@@ -190,7 +280,6 @@ export function WellnessScreen() {
         { name: 'Savasana', duration: Math.round(180 * intensityModifier), desc: 'Deep rest to finish' },
       ],
     };
-
     return basePlans[purposeType] ?? basePlans.flexibility;
   }
 
@@ -200,21 +289,18 @@ export function WellnessScreen() {
     const plan = generateYogaPlan(a, w, purpose);
     setYogaPlan(plan);
     setCurrentPoseIndex(0);
-    setYogaSessionFinished(false);
     setIsPracticingYoga(false);
     setYogaRemainingSeconds(plan.length ? plan[0].duration : 0);
   };
 
   useEffect(() => {
     if (!isPracticingYoga) return undefined;
-
     const timer = setInterval(() => {
       setYogaRemainingSeconds((current) => {
         if (current <= 1) {
           const next = currentPoseIndex + 1;
           if (next >= yogaPlan.length) {
             setIsPracticingYoga(false);
-            setYogaSessionFinished(true);
             return 0;
           }
           setCurrentPoseIndex(next);
@@ -223,7 +309,6 @@ export function WellnessScreen() {
         return current - 1;
       });
     }, 1000);
-
     return () => clearInterval(timer);
   }, [isPracticingYoga, currentPoseIndex, yogaPlan]);
 
@@ -231,273 +316,511 @@ export function WellnessScreen() {
     if (!yogaPlan.length) return;
     setYogaRemainingSeconds(yogaPlan[currentPoseIndex].duration);
     setIsPracticingYoga(true);
-    setYogaSessionFinished(false);
   };
 
   const stopYoga = () => {
     setIsPracticingYoga(false);
-    setYogaSessionFinished(false);
     setYogaRemainingSeconds(yogaPlan.length ? yogaPlan[currentPoseIndex].duration : 0);
   };
 
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // LANDING PAGE
+  // ═══════════════════════════════════════════════════════════════════════════════
   if (!roomOpen) {
     return (
-      <ScreenContainer>
-        <View style={styles.screenHeader}>
-          <Text variant="labelLarge" style={styles.heroKicker}>
-            Wellness
-          </Text>
-        </View>
+      <ImageBackground
+        source={require('../../assets/om.png')}
+        style={styles.fullScreen}
+        resizeMode="cover"
+        imageStyle={{ opacity: 0.06 }}
+      >
+        <LinearGradient
+          colors={['rgba(11,15,20,0.95)', 'rgba(11,15,20,0.85)', 'rgba(11,15,20,0.97)']}
+          style={StyleSheet.absoluteFill}
+        />
+        <ScreenContainer>
+          <View style={styles.screenHeader}>
+            <Text variant="labelLarge" style={styles.heroKicker}>
+              Wellness
+            </Text>
+          </View>
 
-        <View style={styles.heroRow}>
-          <Pressable style={styles.hero} onPress={() => openRoom('meditation')}>
-            <Image source={require('../../assets/meditation.png')} style={styles.heroImage} resizeMode="cover" />
-            <View style={styles.heroContent}>
-              <Text variant="headlineSmall" style={styles.heroTitle}>
-                Meditation Room
-              </Text>
-              <Text variant="bodyMedium" style={styles.heroSubtitle}>
-                Choose a time, enter the room, and follow a gentle OM-led meditation.
-              </Text>
-              <View style={styles.heroButton}>
-                <MaterialCommunityIcons name="meditation" size={22} color={colors.background} />
-                <Text variant="labelLarge" style={styles.heroButtonText}>
-                  Meditate
+          <View style={styles.heroRow}>
+            <Pressable style={styles.hero} onPress={() => openRoom('meditation')}>
+              <Image source={require('../../assets/meditation.png')} style={styles.heroImage} resizeMode="cover" />
+              <View style={styles.heroContent}>
+                <Text variant="headlineSmall" style={styles.heroTitle}>
+                  Meditation Room
                 </Text>
+                <Text variant="bodyMedium" style={styles.heroSubtitle}>
+                  Choose a time, enter the room, and follow a gentle OM-led meditation.
+                </Text>
+                <View style={styles.heroButton}>
+                  <MaterialCommunityIcons name="meditation" size={22} color={colors.background} />
+                  <Text variant="labelLarge" style={styles.heroButtonText}>
+                    Meditate
+                  </Text>
+                </View>
               </View>
-            </View>
-          </Pressable>
+            </Pressable>
 
-          <Pressable style={styles.hero} onPress={() => openRoom('yoga')}>
-            <Image source={require('../../assets/yoga.png')} style={styles.heroImage} resizeMode="cover" />
-            <View style={styles.heroContent}>
-              <Text variant="headlineSmall" style={styles.heroTitle}>
-                Yoga Room
-              </Text>
-              <Text variant="bodyMedium" style={styles.heroSubtitle}>
-                Choose a time, enter the room, and follow a gentle OM-led yoga flow.
-              </Text>
-              <View style={styles.heroButton}>
-                <MaterialCommunityIcons name="yoga" size={22} color={colors.background} />
-                <Text variant="labelLarge" style={styles.heroButtonText}>
-                  Practice
+            <Pressable style={styles.hero} onPress={() => openRoom('yoga')}>
+              <Image source={require('../../assets/yoga.png')} style={styles.heroImage} resizeMode="cover" />
+              <View style={styles.heroContent}>
+                <Text variant="headlineSmall" style={styles.heroTitle}>
+                  Yoga Room
                 </Text>
+                <Text variant="bodyMedium" style={styles.heroSubtitle}>
+                  Choose a time, enter the room, and follow a gentle OM-led yoga flow.
+                </Text>
+                <View style={styles.heroButton}>
+                  <MaterialCommunityIcons name="yoga" size={22} color={colors.background} />
+                  <Text variant="labelLarge" style={styles.heroButtonText}>
+                    Practice
+                  </Text>
+                </View>
               </View>
+            </Pressable>
+          </View>
+
+          {/* Recent Sessions */}
+          {recentSessions.length > 0 && (
+            <View style={styles.recentCard}>
+              <View style={styles.recentHeader}>
+                <MaterialCommunityIcons name="history" size={18} color={colors.primary} />
+                <Text variant="titleSmall" style={styles.recentTitle}>Recent Sessions</Text>
+              </View>
+              {recentSessions.slice(0, 4).map((session) => (
+                <View key={session.id} style={styles.recentRow}>
+                  <View style={styles.recentLeft}>
+                    <MaterialCommunityIcons
+                      name={
+                        session.mood === 'great' ? 'emoticon-excited-outline'
+                          : session.mood === 'good' ? 'emoticon-happy-outline'
+                            : session.mood === 'okay' ? 'emoticon-neutral-outline'
+                              : 'emoticon-sad-outline'
+                      }
+                      size={18}
+                      color={colors.primary}
+                    />
+                    <Text variant="bodyMedium" style={styles.recentText}>
+                      {session.duration_minutes} min • {session.mood}
+                    </Text>
+                  </View>
+                  <Text variant="bodySmall" style={styles.recentDate}>{session.date}</Text>
+                </View>
+              ))}
             </View>
-          </Pressable>
-        </View>
-      </ScreenContainer>
+          )}
+        </ScreenContainer>
+      </ImageBackground>
     );
   }
 
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // MEDITATION ROOM — Full screen immersive, no overlap
+  // ═══════════════════════════════════════════════════════════════════════════════
+  if (roomOpen === 'meditation') {
+    return (
+      <ImageBackground
+        source={require('../../assets/om.png')}
+        style={styles.fullScreen}
+        resizeMode="cover"
+        imageStyle={{ opacity: 0.12 }}
+      >
+        <LinearGradient
+          colors={['rgba(11,15,20,0.92)', 'rgba(11,15,20,0.7)', 'rgba(11,15,20,0.95)']}
+          style={StyleSheet.absoluteFill}
+        />
+        <ScrollView
+          style={styles.fullScreen}
+          contentContainerStyle={[
+            styles.roomScroll,
+            { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.xxl },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.roomHeader}>
+            <View>
+              <Text variant="headlineSmall" style={styles.roomTitle}>Meditation Room</Text>
+              <Text variant="bodySmall" style={styles.roomSubtitle}>Breathe • Focus • Let go</Text>
+            </View>
+            <Pressable onPress={() => void closeRoom()} style={styles.closeBtn}>
+              <MaterialCommunityIcons name="close" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+
+          {/* Quote */}
+          <View style={styles.quoteCard}>
+            <MaterialCommunityIcons name="format-quote-open" size={18} color={colors.primary} style={{ marginBottom: 4 }} />
+            <Text variant="bodyMedium" style={styles.quoteText}>
+              Quiet the mind, and the soul will speak.{'\n'}Breathe in, let go, and find your peace.
+            </Text>
+          </View>
+
+          {/* Duration Selector */}
+          <View style={styles.sectionCard}>
+            <Text variant="labelMedium" style={styles.sectionLabel}>Duration</Text>
+            <View style={styles.durationRow}>
+              {meditationDurations.map((minutes) => {
+                const isSelected = selectedMinutes === minutes;
+                return (
+                  <Pressable
+                    key={minutes}
+                    onPress={() => {
+                      if (!isMeditating) {
+                        setSelectedMinutes(minutes);
+                        setSessionFinished(false);
+                        setSessionSaved(false);
+                        setRemainingSeconds(minutes * 60);
+                      }
+                    }}
+                    style={[
+                      styles.durationPill,
+                      isSelected && styles.durationPillActive,
+                      isMeditating && !isSelected && styles.durationPillDisabled,
+                    ]}
+                    disabled={isMeditating}
+                  >
+                    <Text style={[styles.durationText, isSelected && styles.durationTextActive]}>
+                      {minutes}
+                    </Text>
+                    <Text style={[styles.durationUnit, isSelected && styles.durationTextActive]}>
+                      min
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* OM Orb + Timer */}
+          <View style={styles.timerSection}>
+            <Animated.View
+              style={[
+                styles.omOrb,
+                { transform: [{ scale: pulseAnim }], opacity: glowAnim },
+                isMeditating && styles.omOrbActive,
+              ]}
+            >
+              <Image
+                source={require('../../assets/om.png')}
+                style={styles.omOrbImage}
+                resizeMode="contain"
+              />
+            </Animated.View>
+
+            <Text variant="displayMedium" style={styles.timerText}>
+              {formatTime(remainingSeconds)}
+            </Text>
+
+            <Text variant="titleMedium" style={styles.phaseLabel}>
+              {isMeditating ? cycleStep.label : sessionFinished ? '✓ Complete' : 'Ready'}
+            </Text>
+            {isMeditating && (
+              <Text variant="bodySmall" style={styles.phaseHint}>
+                {cycleStep.hint} • {cycleStep.secondsLeft}s
+              </Text>
+            )}
+          </View>
+
+          {/* Breath Cycle Indicators */}
+          {!sessionFinished && (
+            <View style={styles.breathRow}>
+              {breathCycle.map((step) => {
+                const isActive = isMeditating && cycleStep.id === step.id;
+                return (
+                  <View key={step.id} style={[styles.breathCard, isActive && styles.breathCardActive]}>
+                    <Text style={[styles.breathName, isActive && styles.breathNameActive]}>
+                      {step.label}
+                    </Text>
+                    <Text style={styles.breathSec}>{step.seconds}s</Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Mood Selector (after finish) */}
+          {sessionFinished && !sessionSaved && (
+            <View style={styles.moodCard}>
+              <Text variant="titleSmall" style={styles.moodTitle}>How do you feel?</Text>
+              <View style={styles.moodRow}>
+                {moodOptions.map((mood) => {
+                  const isSelected = selectedMood === mood.key;
+                  return (
+                    <Pressable
+                      key={mood.key}
+                      onPress={() => setSelectedMood(mood.key)}
+                      style={[styles.moodItem, isSelected && styles.moodItemSelected]}
+                    >
+                      <MaterialCommunityIcons
+                        name={mood.icon as any}
+                        size={28}
+                        color={isSelected ? colors.primary : colors.mutedText}
+                      />
+                      <Text style={[styles.moodLabel, isSelected && { color: colors.primary }]}>
+                        {mood.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Pressable
+                onPress={() => void saveSession()}
+                disabled={!selectedMood}
+                style={[styles.saveBtn, !selectedMood && { opacity: 0.4 }]}
+              >
+                <MaterialCommunityIcons name="check-circle" size={20} color={colors.background} />
+                <Text style={styles.saveBtnText}>Save Session</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {/* Saved Confirmation */}
+          {sessionSaved && (
+            <View style={styles.savedCard}>
+              <MaterialCommunityIcons name="check-decagram" size={36} color={colors.success} />
+              <Text variant="titleMedium" style={styles.savedText}>
+                Session logged!
+              </Text>
+              <Text variant="bodySmall" style={styles.savedSubtext}>
+                Your AI assistant will use this for personalized advice.
+              </Text>
+            </View>
+          )}
+
+          {/* Action Buttons */}
+          <View style={styles.actionRow}>
+            {!sessionFinished ? (
+              <>
+                <Pressable
+                  onPress={isMeditating ? stopMeditation : startMeditation}
+                  style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.85 }]}
+                >
+                  <MaterialCommunityIcons
+                    name={isMeditating ? 'stop-circle-outline' : 'play-circle'}
+                    size={22}
+                    color={colors.background}
+                  />
+                  <Text style={styles.actionBtnText}>
+                    {isMeditating ? 'Stop' : 'Meditate'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setSelectedMinutes(10);
+                    setRemainingSeconds(10 * 60);
+                    setSessionFinished(false);
+                    setSessionSaved(false);
+                    setIsMeditating(false);
+                  }}
+                  style={({ pressed }) => [styles.actionBtnOutline, pressed && { opacity: 0.85 }]}
+                >
+                  <Text style={styles.actionBtnOutlineText}>Reset</Text>
+                </Pressable>
+              </>
+            ) : sessionSaved ? (
+              <>
+                <Pressable
+                  onPress={() => {
+                    setSessionFinished(false);
+                    setSessionSaved(false);
+                    setSelectedMood(null);
+                    setRemainingSeconds(selectedMinutes * 60);
+                  }}
+                  style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.85 }]}
+                >
+                  <MaterialCommunityIcons name="restart" size={20} color={colors.background} />
+                  <Text style={styles.actionBtnText}>Again</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void closeRoom()}
+                  style={({ pressed }) => [styles.actionBtnOutline, pressed && { opacity: 0.85 }]}
+                >
+                  <Text style={styles.actionBtnOutlineText}>Exit</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        </ScrollView>
+      </ImageBackground>
+    );
+  }
+
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // YOGA ROOM
+  // ═══════════════════════════════════════════════════════════════════════════════
   return (
-    <ScreenContainer>
-      <View style={styles.roomCard}>
+    <ImageBackground
+      source={require('../../assets/om.png')}
+      style={styles.fullScreen}
+      resizeMode="cover"
+      imageStyle={{ opacity: 0.08 }}
+    >
+      <LinearGradient
+        colors={['rgba(11,15,20,0.94)', 'rgba(11,15,20,0.8)', 'rgba(11,15,20,0.96)']}
+        style={StyleSheet.absoluteFill}
+      />
+      <ScrollView
+        style={styles.fullScreen}
+        contentContainerStyle={[
+          styles.roomScroll,
+          { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.xxl },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
         <View style={styles.roomHeader}>
           <View>
-            <Text variant="headlineSmall" style={styles.roomTitle}>
-              {roomOpen === 'yoga' ? 'Yoga Room' : 'Meditation Room'}
-              </Text>
+            <Text variant="headlineSmall" style={styles.roomTitle}>Yoga Room</Text>
+            <Text variant="bodySmall" style={styles.roomSubtitle}>Move • Stretch • Restore</Text>
           </View>
-          <Pressable onPress={() => void closeRoom()} style={styles.closeButton}>
-            <MaterialCommunityIcons name="close" size={18} color={colors.text} />
+          <Pressable onPress={() => void closeRoom()} style={styles.closeBtn}>
+            <MaterialCommunityIcons name="close" size={20} color={colors.text} />
           </Pressable>
         </View>
 
-        {roomOpen === 'yoga' ? (
-          <>
-            <View style={styles.quoteCard}>
-              <Text variant="bodyMedium" style={styles.quoteText}>
-                "A short, thoughtful yoga sequence tailored to your body and goals. Enter your details to create a curated plan."
-              </Text>
-            </View>
+        {/* Form */}
+        <View style={styles.sectionCard}>
+          <Text variant="labelMedium" style={styles.sectionLabel}>Your Details</Text>
+          <View style={{ gap: spacing.sm }}>
+            <TextInput
+              label="Age"
+              value={age}
+              onChangeText={setAge}
+              keyboardType="numeric"
+              mode="outlined"
+              dense
+              style={{ backgroundColor: 'transparent' }}
+            />
+            <TextInput
+              label="Weight (kg)"
+              value={weight}
+              onChangeText={setWeight}
+              keyboardType="numeric"
+              mode="outlined"
+              dense
+              style={{ backgroundColor: 'transparent' }}
+            />
+          </View>
 
-            <View style={{ gap: spacing.sm }}>
-              <TextInput
-                label="Age"
-                value={age}
-                onChangeText={setAge}
-                keyboardType="numeric"
-                mode="outlined"
-                style={{ backgroundColor: 'transparent' }}
-              />
-              <TextInput
-                label="Weight (kg)"
-                value={weight}
-                onChangeText={setWeight}
-                keyboardType="numeric"
-                mode="outlined"
-                style={{ backgroundColor: 'transparent' }}
-              />
-
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                <Pressable onPress={() => setPurpose('flexibility')} style={({ pressed }) => [{ padding: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: purpose === 'flexibility' ? colors.primary : colors.border, backgroundColor: purpose === 'flexibility' ? 'rgba(59,130,246,0.06)' : 'transparent' }, pressed && { opacity: 0.85 }]}>
-                  <Text style={{ color: colors.text }}>Flexibility</Text>
-                </Pressable>
-                <Pressable onPress={() => setPurpose('strength')} style={({ pressed }) => [{ padding: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: purpose === 'strength' ? colors.primary : colors.border, backgroundColor: purpose === 'strength' ? 'rgba(59,130,246,0.06)' : 'transparent' }, pressed && { opacity: 0.85 }]}>
-                  <Text style={{ color: colors.text }}>Strength</Text>
-                </Pressable>
-                <Pressable onPress={() => setPurpose('relaxation')} style={({ pressed }) => [{ padding: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: purpose === 'relaxation' ? colors.primary : colors.border, backgroundColor: purpose === 'relaxation' ? 'rgba(59,130,246,0.06)' : 'transparent' }, pressed && { opacity: 0.85 }]}>
-                  <Text style={{ color: colors.text }}>Relaxation</Text>
-                </Pressable>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                <Pressable onPress={createPlanFromForm} style={({ pressed }) => [styles.primaryAction, pressed && styles.primaryActionPressed]}>
-                  <Text variant="labelLarge" style={styles.primaryActionText}>Generate Plan</Text>
-                </Pressable>
-                <Pressable onPress={() => { setAge(''); setWeight(''); setYogaPlan([]); setCurrentPoseIndex(0); }} style={({ pressed }) => [styles.secondaryAction, pressed && styles.secondaryActionPressed]}>
-                  <Text variant="labelLarge" style={styles.secondaryActionText}>Clear</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {yogaPlan.length > 0 && (
-              <>
-                <View style={[styles.timerPanel, { marginTop: spacing.md }]}>
-                  <Text variant="headlineSmall" style={styles.phaseTitle}>{yogaPlan[currentPoseIndex].name}</Text>
-                  <Text variant="displaySmall" style={styles.timerText}>{formatTime(yogaRemainingSeconds)}</Text>
-                  <Text variant="bodyMedium" style={styles.phaseSubtitle}>{yogaPlan[currentPoseIndex].desc}</Text>
-                </View>
-
-                <View style={{ marginTop: spacing.md }}>
-                  {yogaPlan.map((p, idx) => (
-                    <View key={p.name + idx} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 }}>
-                      <Text style={{ color: idx === currentPoseIndex ? colors.primary : colors.text }}>{p.name}</Text>
-                      <Text style={{ color: colors.mutedText }}>{formatTime(p.duration)}</Text>
-                    </View>
-                  ))}
-                </View>
-
-                <View style={[styles.actionRow, { marginTop: spacing.md }]}> 
-                  <Pressable onPress={isPracticingYoga ? stopYoga : startYoga} style={({ pressed }) => [styles.primaryAction, pressed && styles.primaryActionPressed]}>
-                    <MaterialCommunityIcons name={isPracticingYoga ? 'stop-circle-outline' : 'play-circle'} size={22} color={colors.background} />
-                    <Text variant="labelLarge" style={styles.primaryActionText}>{isPracticingYoga ? 'Stop' : 'Start'}</Text>
-                  </Pressable>
-
-                  <Pressable onPress={() => { setCurrentPoseIndex(0); setYogaRemainingSeconds(yogaPlan.length ? yogaPlan[0].duration : 0); setIsPracticingYoga(false); setYogaSessionFinished(false); }} style={({ pressed }) => [styles.secondaryAction, pressed && styles.secondaryActionPressed]}>
-                    <Text variant="labelLarge" style={styles.secondaryActionText}>Reset</Text>
-                  </Pressable>
-                </View>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-
-        <View style={styles.quoteCard}>
-          <Text variant="bodyMedium" style={styles.quoteText}>
-            "Quiet the mind, and the soul will speak. Breathe in, let go, and find your peace"
-          </Text>
-        </View>
-
-        <View style={styles.durationRow}>
-          {meditationDurations.map((minutes) => {
-            const isSelected = selectedMinutes === minutes;
-
-            return (
+          <Text variant="labelMedium" style={[styles.sectionLabel, { marginTop: spacing.md }]}>Focus</Text>
+          <View style={styles.purposeRow}>
+            {(['flexibility', 'strength', 'relaxation'] as const).map((p) => (
               <Pressable
-                key={minutes}
-                onPress={() => {
-                  if (!isMeditating) {
-                    setSelectedMinutes(minutes);
-                    setSessionFinished(false);
-                    setRemainingSeconds(minutes * 60);
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.durationPill,
-                  isSelected && styles.durationPillSelected,
-                  pressed && !isMeditating && styles.durationPillPressed,
-                  isMeditating && styles.durationPillDisabled,
-                ]}
-                disabled={isMeditating}
+                key={p}
+                onPress={() => setPurpose(p)}
+                style={[styles.purposePill, purpose === p && styles.purposePillActive]}
               >
-                <Text variant="titleSmall" style={[styles.durationLabel, isSelected && styles.durationLabelSelected]}>
-                  {minutes} min
+                <Text style={[styles.purposeText, purpose === p && { color: colors.primary }]}>
+                  {p.charAt(0).toUpperCase() + p.slice(1)}
                 </Text>
               </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.timerPanel}>
-          <View style={styles.chantOrb}>
-            <Text variant="headlineMedium" style={styles.chantText}>
-              OM
-            </Text>
-            <Text variant="labelSmall" style={styles.chantCaption}>
-              Chant loop active during the session
-            </Text>
+            ))}
           </View>
 
-          <Text variant="displaySmall" style={styles.timerText}>
-            {formatTime(remainingSeconds)}
-          </Text>
-
-          <Text variant="titleMedium" style={styles.phaseTitle}>
-            {isMeditating ? cycleStep.label : 'Ready to begin'}
-          </Text>
-          <Text variant="bodyMedium" style={styles.phaseSubtitle}>
-            {isMeditating
-              ? `${cycleStep.hint} • hold this phase for ${cycleStep.secondsLeft}s`
-              : 'Tap meditate to begin the guided inhale, hold, and exhale rhythm.'}
-          </Text>
+          <View style={[styles.actionRow, { marginTop: spacing.md }]}>
+            <Pressable
+              onPress={createPlanFromForm}
+              style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={styles.actionBtnText}>Generate Plan</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => { setAge(''); setWeight(''); setYogaPlan([]); setCurrentPoseIndex(0); }}
+              style={({ pressed }) => [styles.actionBtnOutline, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={styles.actionBtnOutlineText}>Clear</Text>
+            </Pressable>
+          </View>
         </View>
 
-        <View style={styles.breathCard}>
-          {breathCycle.map((step) => (
-            <View key={step.id} style={styles.breathStep}>
-              <Text variant="labelLarge" style={styles.breathLabel}>
-                {step.label}
+        {/* Yoga Plan */}
+        {yogaPlan.length > 0 && (
+          <>
+            <View style={styles.timerSection}>
+              <Text variant="titleLarge" style={styles.phaseLabel}>
+                {yogaPlan[currentPoseIndex].name}
               </Text>
-              <Text variant="headlineSmall" style={styles.breathDuration}>
-                {step.seconds}s
+              <Text variant="displayMedium" style={styles.timerText}>
+                {formatTime(yogaRemainingSeconds)}
               </Text>
-              <Text variant="bodySmall" style={styles.breathHint}>
-                {step.hint}
+              <Text variant="bodySmall" style={styles.phaseHint}>
+                {yogaPlan[currentPoseIndex].desc}
               </Text>
             </View>
-          ))}
-        </View>
 
-        <View style={styles.actionRow}>
-          <Pressable
-            onPress={isMeditating ? stopMeditation : startMeditation}
-            style={({ pressed }) => [styles.primaryAction, pressed && styles.primaryActionPressed]}
-          >
-            <MaterialCommunityIcons
-              name={isMeditating ? 'stop-circle-outline' : 'play-circle'}
-              size={22}
-              color={colors.background}
-            />
-            <Text variant="labelLarge" style={styles.primaryActionText}>
-              {isMeditating ? 'Stop' : 'Meditate'}
-            </Text>
-          </Pressable>
+            <View style={styles.sectionCard}>
+              <Text variant="labelMedium" style={styles.sectionLabel}>Sequence</Text>
+              {yogaPlan.map((p, idx) => (
+                <View key={p.name + idx} style={styles.poseRow}>
+                  <View style={styles.poseLeft}>
+                    <View style={[styles.poseDot, idx === currentPoseIndex && styles.poseDotActive]} />
+                    <Text style={[styles.poseName, idx === currentPoseIndex && { color: colors.primary }]}>
+                      {p.name}
+                    </Text>
+                  </View>
+                  <Text style={styles.poseDuration}>{formatTime(p.duration)}</Text>
+                </View>
+              ))}
+            </View>
 
-          <Pressable
-            onPress={() => {
-              setSelectedMinutes(10);
-              setRemainingSeconds(10 * 60);
-              setSessionFinished(false);
-              setIsMeditating(false);
-            }}
-            style={({ pressed }) => [styles.secondaryAction, pressed && styles.secondaryActionPressed]}
-          >
-            <Text variant="labelLarge" style={styles.secondaryActionText}>
-              Reset to 10 min
-            </Text>
-          </Pressable>
-        </View>
-            </>
+            <View style={styles.actionRow}>
+              <Pressable
+                onPress={isPracticingYoga ? stopYoga : startYoga}
+                style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.85 }]}
+              >
+                <MaterialCommunityIcons
+                  name={isPracticingYoga ? 'stop-circle-outline' : 'play-circle'}
+                  size={22}
+                  color={colors.background}
+                />
+                <Text style={styles.actionBtnText}>{isPracticingYoga ? 'Stop' : 'Start'}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setCurrentPoseIndex(0);
+                  setYogaRemainingSeconds(yogaPlan.length ? yogaPlan[0].duration : 0);
+                  setIsPracticingYoga(false);
+                }}
+                style={({ pressed }) => [styles.actionBtnOutline, pressed && { opacity: 0.85 }]}
+              >
+                <Text style={styles.actionBtnOutlineText}>Reset</Text>
+              </Pressable>
+            </View>
+          </>
         )}
-      </View>
-    </ScreenContainer>
+      </ScrollView>
+    </ImageBackground>
   );
 }
 
+
 const styles = StyleSheet.create({
+  fullScreen: {
+    flex: 1,
+  },
+
+  // ─── Landing ─────────────────────────────────────────────────────────────────
+  screenHeader: {
+    gap: 2,
+  },
+  heroKicker: {
+    color: colors.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+  heroRow: {
+    flexDirection: 'column',
+    gap: spacing.md,
+  },
   hero: {
     borderRadius: radius.xl,
     backgroundColor: 'rgba(59,130,246,0.1)',
@@ -512,20 +835,6 @@ const styles = StyleSheet.create({
   heroContent: {
     padding: spacing.lg,
     gap: spacing.sm,
-  },
-  heroRow: {
-    flexDirection: 'column',
-    gap: spacing.md,
-  },
-  screenHeader: {
-    gap: 2,
-  },
-  heroKicker: {
-    color: colors.secondary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    fontFamily: 'Poppins_600SemiBold',
-    fontSize: 14,
   },
   heroTitle: {
     color: colors.text,
@@ -545,190 +854,384 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: colors.primary,
   },
-  heroButtonPressed: {
-    opacity: 0.85,
-  },
   heroButtonText: {
     color: colors.background,
     fontFamily: 'Poppins_600SemiBold',
   },
-  roomCard: {
-    gap: spacing.lg,
+
+  // ─── Recent Sessions ─────────────────────────────────────────────────────────
+  recentCard: {
     padding: spacing.lg,
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,
     borderColor: colors.border,
+    gap: spacing.sm,
+  },
+  recentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  recentTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  recentRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+  },
+  recentLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  recentText: {
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+  },
+  recentDate: {
+    color: colors.mutedText,
+  },
+
+  // ─── Room Shared ─────────────────────────────────────────────────────────────
+  roomScroll: {
+    paddingHorizontal: spacing.lg,
+    gap: spacing.lg,
   },
   roomHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: spacing.md,
+    alignItems: 'center',
   },
   roomTitle: {
     color: colors.text,
     fontFamily: 'Poppins_700Bold',
   },
-  closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-  },
   roomSubtitle: {
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
-    lineHeight: 22,
+    marginTop: 2,
   },
-  quoteCard: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(59,130,246,0.18)',
-    backgroundColor: 'rgba(59,130,246,0.08)',
-  },
-  quoteText: {
-    color: colors.text,
-    fontFamily: 'Poppins_500Medium',
-    lineHeight: 22,
-    fontStyle: 'italic',
-  },
-  durationRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  durationPill: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-  },
-  durationPillSelected: {
-    backgroundColor: 'rgba(34,197,94,0.16)',
-    borderColor: 'rgba(34,197,94,0.45)',
-  },
-  durationPillPressed: {
-    opacity: 0.9,
-  },
-  durationPillDisabled: {
-    opacity: 0.6,
-  },
-  durationLabel: {
-    color: colors.mutedText,
-    fontFamily: 'Poppins_600SemiBold',
-  },
-  durationLabelSelected: {
-    color: colors.text,
-  },
-  timerPanel: {
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.lg,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.2)',
-    backgroundColor: 'rgba(34,197,94,0.06)',
-  },
-  chantOrb: {
-    width: 120,
-    height: 120,
+  closeBtn: {
+    width: 40,
+    height: 40,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.1)',
   },
-  chantText: {
+
+  // ─── Quote ───────────────────────────────────────────────────────────────────
+  quoteCard: {
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(6,182,212,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(6,182,212,0.15)',
+  },
+  quoteText: {
     color: colors.text,
-    fontFamily: 'Poppins_700Bold',
+    fontFamily: 'Poppins_400Regular',
+    fontStyle: 'italic',
+    lineHeight: 22,
   },
-  chantCaption: {
-    marginTop: 2,
+
+  // ─── Section Card ────────────────────────────────────────────────────────────
+  sectionCard: {
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    gap: spacing.sm,
+  },
+  sectionLabel: {
     color: colors.mutedText,
-    textAlign: 'center',
+    fontFamily: 'Poppins_600SemiBold',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    fontSize: 11,
+  },
+
+  // ─── Duration Pills ──────────────────────────────────────────────────────────
+  durationRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  durationPill: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
+  },
+  durationPillActive: {
+    backgroundColor: 'rgba(6,182,212,0.12)',
+    borderColor: 'rgba(6,182,212,0.4)',
+  },
+  durationPillDisabled: {
+    opacity: 0.4,
+  },
+  durationText: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 18,
+  },
+  durationTextActive: {
+    color: colors.primary,
+  },
+  durationUnit: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 11,
+  },
+
+  // ─── Timer / OM Orb ──────────────────────────────────────────────────────────
+  timerSection: {
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.xl,
+  },
+  omOrb: {
+    width: 100,
+    height: 100,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(6,182,212,0.08)',
+    borderWidth: 2,
+    borderColor: 'rgba(6,182,212,0.25)',
+  },
+  omOrbActive: {
+    backgroundColor: 'rgba(6,182,212,0.15)',
+    borderColor: 'rgba(6,182,212,0.6)',
+    shadowColor: '#06B6D4',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 24,
+    elevation: 10,
+  },
+  omOrbImage: {
+    width: 50,
+    height: 50,
+    tintColor: colors.primary,
   },
   timerText: {
     color: colors.text,
     fontFamily: 'Poppins_700Bold',
+    letterSpacing: 2,
   },
-  phaseTitle: {
+  phaseLabel: {
     color: colors.text,
     fontFamily: 'Poppins_600SemiBold',
     textAlign: 'center',
   },
-  phaseSubtitle: {
+  phaseHint: {
     color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
     textAlign: 'center',
-    lineHeight: 22,
   },
-  breathCard: {
+
+  // ─── Breath Cards ────────────────────────────────────────────────────────────
+  breathRow: {
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  breathStep: {
+  breathCard: {
     flex: 1,
-    padding: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
     backgroundColor: 'rgba(255,255,255,0.03)',
-    gap: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    gap: 4,
   },
-  breathLabel: {
+  breathCardActive: {
+    backgroundColor: 'rgba(6,182,212,0.1)',
+    borderColor: 'rgba(6,182,212,0.4)',
+  },
+  breathName: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+  },
+  breathNameActive: {
+    color: colors.primary,
+  },
+  breathSec: {
+    color: colors.primary,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 16,
+  },
+
+  // ─── Mood ────────────────────────────────────────────────────────────────────
+  moodCard: {
+    alignItems: 'center',
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    gap: spacing.md,
+  },
+  moodTitle: {
     color: colors.text,
     fontFamily: 'Poppins_600SemiBold',
   },
-  breathDuration: {
-    color: colors.primary,
-    fontFamily: 'Poppins_700Bold',
+  moodRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
   },
-  breathHint: {
+  moodItem: {
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  moodItemSelected: {
+    borderColor: 'rgba(6,182,212,0.5)',
+    backgroundColor: 'rgba(6,182,212,0.08)',
+  },
+  moodLabel: {
     color: colors.mutedText,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 11,
   },
+  saveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+    marginTop: spacing.xs,
+  },
+  saveBtnText: {
+    color: colors.background,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+
+  // ─── Saved ───────────────────────────────────────────────────────────────────
+  savedCard: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.xl,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(34,197,94,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(34,197,94,0.2)',
+  },
+  savedText: {
+    color: colors.success,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  savedSubtext: {
+    color: colors.mutedText,
+    textAlign: 'center',
+  },
+
+  // ─── Action Buttons ──────────────────────────────────────────────────────────
   actionRow: {
     flexDirection: 'row',
     gap: spacing.sm,
   },
-  primaryAction: {
+  actionBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    paddingVertical: spacing.md,
+    paddingVertical: 14,
     borderRadius: 999,
     backgroundColor: colors.primary,
   },
-  primaryActionPressed: {
-    opacity: 0.86,
-  },
-  primaryActionText: {
+  actionBtnText: {
     color: colors.background,
     fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
   },
-  secondaryAction: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+  actionBtnOutline: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 14,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryActionPressed: {
-    opacity: 0.9,
-  },
-  secondaryActionText: {
+  actionBtnOutlineText: {
     color: colors.text,
     fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+
+  // ─── Yoga ────────────────────────────────────────────────────────────────────
+  purposeRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  purposePill: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
+  },
+  purposePillActive: {
+    borderColor: 'rgba(6,182,212,0.4)',
+    backgroundColor: 'rgba(6,182,212,0.08)',
+  },
+  purposeText: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 13,
+  },
+  poseRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+  },
+  poseLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  poseDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+  },
+  poseDotActive: {
+    backgroundColor: colors.primary,
+  },
+  poseName: {
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 13,
+  },
+  poseDuration: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 12,
   },
 });

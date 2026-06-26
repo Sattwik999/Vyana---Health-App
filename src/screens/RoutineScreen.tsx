@@ -822,7 +822,7 @@ const styles = StyleSheet.create({
   },
   card: {
     marginBottom: 0,
-    borderRadius: radius.sm,
+    borderRadius: 25,
     overflow: 'hidden',
     borderColor: colors.border,
   },

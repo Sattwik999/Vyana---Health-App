@@ -2,14 +2,14 @@ import { DarkTheme as NavigationDarkTheme, type Theme as NavigationTheme } from 
 import { MD3DarkTheme, type MD3Theme } from 'react-native-paper';
 
 export const colors = {
-  background: '#0B0F14',
-  card: '#151A21',
-  cardElevated: '#1A2029',
+  background: '#171717ff',
+  card: '#100f0fa9',
+  cardElevated: '#111116',
   primary: '#06B6D4',
   secondary: '#3B82F6',
   text: '#FFFFFF',
-  mutedText: '#94A3B8',
-  border: '#223042',
+  mutedText: '#6B7280',
+  border: '#1A1A22',
   success: '#22C55E',
   warning: '#F59E0B',
   danger: '#EF4444',

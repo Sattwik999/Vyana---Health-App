@@ -361,6 +361,14 @@ export async function initializeDatabase() {
       date TEXT NOT NULL,
       logged_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS MeditationLog (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      duration_minutes INTEGER NOT NULL,
+      mood TEXT NOT NULL DEFAULT 'good',
+      date TEXT NOT NULL,
+      completed_at TEXT NOT NULL
+    );
   `);
 
   // Migration: add goal columns for users upgrading from older schema
@@ -661,4 +669,75 @@ export async function getSleepLogsByDateWithId(date?: string): Promise<SleepLogE
     `SELECT * FROM SleepLog WHERE date = ? ORDER BY logged_at DESC`,
     [dateKey]
   );
+}
+
+
+// --- MeditationLog ---
+
+export type MeditationLogEntry = {
+  id: number;
+  duration_minutes: number;
+  mood: string;
+  date: string;
+  completed_at: string;
+};
+
+export async function insertMeditationLog(
+  durationMinutes: number,
+  mood: string,
+  date?: string
+): Promise<void> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  const completedAt = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO MeditationLog (duration_minutes, mood, date, completed_at) VALUES (?, ?, ?, ?)`,
+    [durationMinutes, mood, dateKey, completedAt]
+  );
+}
+
+export async function getMeditationLogsByDate(date?: string): Promise<MeditationLogEntry[]> {
+  const db = await getDatabase();
+  const dateKey = date ?? getTodayDateKey();
+  return db.getAllAsync<MeditationLogEntry>(
+    `SELECT * FROM MeditationLog WHERE date = ? ORDER BY completed_at DESC`,
+    [dateKey]
+  );
+}
+
+export async function getMeditationHistory(days: number = 7): Promise<MeditationLogEntry[]> {
+  const db = await getDatabase();
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - (days - 1));
+  const startKey = getTodayDateKey(startDate);
+  return db.getAllAsync<MeditationLogEntry>(
+    `SELECT * FROM MeditationLog WHERE date >= ? ORDER BY completed_at DESC`,
+    [startKey]
+  );
+}
+
+export async function getMeditationStats(days: number = 7): Promise<{
+  totalSessions: number;
+  totalMinutes: number;
+  averageMinutes: number;
+  mostCommonMood: string;
+}> {
+  const logs = await getMeditationHistory(days);
+  const totalSessions = logs.length;
+  const totalMinutes = logs.reduce((sum, l) => sum + l.duration_minutes, 0);
+  const averageMinutes = totalSessions > 0 ? Math.round(totalMinutes / totalSessions) : 0;
+
+  // Find most common mood
+  const moodCounts: Record<string, number> = {};
+  for (const log of logs) {
+    moodCounts[log.mood] = (moodCounts[log.mood] ?? 0) + 1;
+  }
+  const mostCommonMood = Object.entries(moodCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'good';
+
+  return { totalSessions, totalMinutes, averageMinutes, mostCommonMood };
+}
+
+export async function deleteMeditationLog(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM MeditationLog WHERE id = ?`, [id]);
 }

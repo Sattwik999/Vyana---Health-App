@@ -14,11 +14,10 @@ import {
 } from 'react-native';
 import { Text, TextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { SvgUri } from 'react-native-svg';
 
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
-import { getExerciseDetail, getExerciseImageSource, getCategoryImage, isSvgUrl } from '../data/exerciseDetails';
+import { getExerciseDetail, getExerciseImageSource, isSvgUrl } from '../data/exerciseDetails';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
 import { useSavedWorkoutStore } from '../store/useSavedWorkoutStore';
@@ -95,6 +94,7 @@ export function GymScreen() {
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerCategory, setPickerCategory] = useState<WorkoutCategory | 'All'>('All');
   const [expandedPickerExercise, setExpandedPickerExercise] = useState<string | null>(null);
+  const [selectedPickerExercises, setSelectedPickerExercises] = useState<ExerciseTemplate[]>([]);
   const [settings, setSettings] = useState<WorkoutSettings>(defaultSettings);
   const [timerModalVisible, setTimerModalVisible] = useState(false);
   const [timerHours, setTimerHours] = useState('0');
@@ -256,6 +256,25 @@ const resetWorkout = () => {
     setPickerQuery('');
     setPickerCategory('All');
     setExpandedPickerExercise(null);
+    setSelectedPickerExercises([]);
+  };
+
+  const togglePickerSelection = (template: ExerciseTemplate) => {
+    setSelectedPickerExercises((current) => {
+      const exists = current.find((t) => t.id === template.id);
+      if (exists) {
+        return current.filter((t) => t.id !== template.id);
+      }
+      return [...current, template];
+    });
+  };
+
+  const addSelectedExercises = () => {
+    if (selectedPickerExercises.length === 0) return;
+    for (const template of selectedPickerExercises) {
+      addExercise(template);
+    }
+    closeExercisePicker();
   };
 
   const openSettings = () => {
@@ -290,7 +309,6 @@ const resetWorkout = () => {
     setExercises((current) => [...current, nextExercise]);
     setSessionActive(true);
     setElapsedSeconds((current) => (current === 0 ? 1 : current));
-    closeExercisePicker();
   };
 
   const createCustomExercise = () => {
@@ -309,6 +327,7 @@ const resetWorkout = () => {
       focus: 'Custom',
       equipment: 'Bodyweight',
     });
+    closeExercisePicker();
   };
 
   const updateExerciseNotes = (exerciseId: string, notes: string) => {
@@ -408,6 +427,7 @@ const resetWorkout = () => {
   }, [pickerCategory, pickerQuery]);
 
   const totalSets = exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
+  const completedSets = exercises.reduce((sum, exercise) => sum + exercise.sets.filter((s) => s.completed).length, 0);
   const totalVolume = exercises.reduce((sum, exercise) => {
     return (
       sum +
@@ -418,6 +438,19 @@ const resetWorkout = () => {
       }, 0)
     );
   }, 0);
+
+  const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
+
+  const toggleExerciseExpand = (exerciseId: string) => {
+    setExpandedExercises((current) => ({
+      ...current,
+      [exerciseId]: !current[exerciseId],
+    }));
+  };
+
+  const isExerciseDone = (exercise: WorkoutExerciseState) => {
+    return exercise.sets.length > 0 && exercise.sets.every((s) => s.completed);
+  };
 
   const formatClock = (totalSeconds: number) => {
     const safeSeconds = Math.max(0, totalSeconds);
@@ -484,109 +517,114 @@ const resetWorkout = () => {
     </View>
   );
 
-  const renderExerciseCard = (exercise: WorkoutExerciseState) => (
-    <View key={exercise.id} style={styles.exerciseCard}>
-      <View style={styles.exerciseHeader}>
-        <View style={styles.exerciseHeaderLeft}>
-          <View style={[styles.exerciseAvatar, { backgroundColor: `${categoryColors[exercise.template.category]}22` }]}>
-            <MaterialCommunityIcons name={categoryIcons[exercise.template.category]} size={20} color={categoryColors[exercise.template.category]} />
-          </View>
-          <View style={styles.exerciseHeaderText}>
-            <Text variant="titleMedium" style={styles.exerciseName}>
-              {exercise.template.name}
-            </Text>
-            <Text variant="bodySmall" style={styles.exerciseMeta}>
-              {exercise.template.focus} • {exercise.template.equipment}
-            </Text>
-          </View>
-        </View>
+  const renderExerciseCard = (exercise: WorkoutExerciseState) => {
+    const isExpanded = expandedExercises[exercise.id] === true; // Default collapsed
+    const done = isExerciseDone(exercise);
+    const imageSource = getExerciseImageSource(exercise.template.name, exercise.template.category);
+    const imageUri = imageSource.uri;
+    const isSvg = imageUri ? isSvgUrl(imageUri) : false;
 
-        <Pressable onPress={() => removeExercise(exercise.id)} hitSlop={10}>
-          <MaterialCommunityIcons name="close-circle-outline" size={24} color={colors.mutedText} />
-        </Pressable>
-      </View>
-
-      {/* <TextInput
-        mode="outlined"
-        dense
-        value={exercise.notes}
-        onChangeText={(value) => updateExerciseNotes(exercise.id, value)}
-        placeholder="Add notes here..."
-        placeholderTextColor={colors.mutedText}
-        style={styles.notesInput}
-        outlineStyle={styles.notesOutline}
-        textColor={colors.text}
-        contentStyle={styles.notesContent}
-      /> */}
-
-      {/* <Pressable style={styles.restTimerRow} onPress={() => toggleRestTimer(exercise.id)}>
-        <MaterialCommunityIcons name="timer-outline" size={18} color={colors.secondary} />
-        <Text variant="labelLarge" style={styles.restTimerText}>
-          Rest Timer: {exercise.restTimerEnabled ? 'ON' : 'OFF'}
-        </Text>
-      </Pressable> */}
-
-      <View style={styles.setTableHeader}>
-        <Text style={styles.setHeaderSet}>SET</Text>
-        <Text style={styles.setHeaderPrevious}>PREVIOUS</Text>
-        <Text style={styles.setHeaderInput}>KG</Text>
-        <Text style={styles.setHeaderInput}>REPS</Text>
-        <View style={styles.checkHeaderCell}>
-          <MaterialCommunityIcons name="check" size={18} color={colors.mutedText} />
-        </View>
-      </View>
-
-      {exercise.sets.map((set, index) => {
-        const previousLabel = index === 0
-          ? exercise.previousLabel
-          : `${exercise.sets[index - 1].weight}kg x ${exercise.sets[index - 1].reps}`;
-
-        return (
-          <View key={set.id} style={[styles.setRow, set.completed && styles.setRowCompleted]}>
-            <Text style={styles.setNumber}>{set.setNumber}</Text>
-            <Text style={styles.previousValue}>{previousLabel}</Text>
-            <TextInput
-              mode="flat"
-              value={set.weight}
-              onChangeText={(value) => updateSet(exercise.id, set.id, 'weight', value.replace(/[^0-9.]/g, ''))}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              placeholderTextColor={colors.mutedText}
-              style={styles.compactInput}
-              underlineColor="transparent"
-              activeUnderlineColor="transparent"
-              textColor={colors.text}
-              contentStyle={styles.compactInputContent}
-            />
-            <TextInput
-              mode="flat"
-              value={set.reps}
-              onChangeText={(value) => updateSet(exercise.id, set.id, 'reps', value.replace(/[^0-9]/g, ''))}
-              keyboardType="number-pad"
-              placeholder="0"
-              placeholderTextColor={colors.mutedText}
-              style={styles.compactInput}
-              underlineColor="transparent"
-              activeUnderlineColor="transparent"
-              textColor={colors.text}
-              contentStyle={styles.compactInputContent}
-            />
-            <Pressable onPress={() => toggleSetCompletion(exercise.id, set.id)} style={styles.checkCell}>
-              <View style={[styles.checkBubble, set.completed && styles.checkBubbleActive]}>
-                <MaterialCommunityIcons name="check" size={14} color={set.completed ? colors.background : colors.mutedText} />
+    return (
+      <View key={exercise.id} style={styles.exerciseCard}>
+        <View style={styles.exerciseHeader}>
+          <View style={styles.exerciseHeaderLeft}>
+            {isSvg || !imageUri ? (
+              <View style={[styles.exerciseAvatar, { backgroundColor: `${categoryColors[exercise.template.category]}22` }]}>
+                <MaterialCommunityIcons name={categoryIcons[exercise.template.category]} size={20} color={categoryColors[exercise.template.category]} />
               </View>
+            ) : (
+              <Image
+                source={imageSource}
+                style={styles.exerciseImage}
+                resizeMode="contain"
+              />
+            )}
+            <View style={styles.exerciseHeaderText}>
+              <Text variant="titleMedium" style={styles.exerciseName}>
+                {exercise.template.name}
+              </Text>
+              <Text variant="bodySmall" style={styles.exerciseMeta}>
+                {exercise.template.category} • {exercise.template.equipment}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.exerciseHeaderRight}>
+            <View style={[styles.statusBadge, done && styles.statusBadgeDone]}>
+              {done && <MaterialCommunityIcons name="check" size={14} color="#22C55E" />}
+              <Text style={[styles.statusBadgeText, done && styles.statusBadgeTextDone]}>
+                {done ? 'Done' : 'Pending'}
+              </Text>
+            </View>
+            <Pressable onPress={() => removeExercise(exercise.id)} hitSlop={10} style={styles.removeExerciseBtn}>
+              <MaterialCommunityIcons name="close-circle-outline" size={22} color={colors.mutedText} />
+            </Pressable>
+            <Pressable onPress={() => toggleExerciseExpand(exercise.id)} hitSlop={10}>
+              <MaterialCommunityIcons
+                name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                size={24}
+                color={colors.mutedText}
+              />
             </Pressable>
           </View>
-        );
-      })}
+        </View>
 
-      <Pressable style={({ pressed }) => [styles.addSetButton, pressed && styles.buttonPressed]} onPress={() => addSet(exercise.id)}>
-        <Text variant="titleMedium" style={styles.addSetButtonText}>
-          + Add Set
-        </Text>
-      </Pressable>
-    </View>
-  );
+        {isExpanded && (
+          <View style={styles.exerciseBody}>
+            <View style={styles.setTableHeader}>
+              <Text style={styles.setHeaderSet}>SET</Text>
+              <Text style={styles.setHeaderKg}>KG</Text>
+              <Text style={styles.setHeaderReps}>REPS</Text>
+              <View style={styles.checkHeaderCell} />
+            </View>
+
+            {exercise.sets.map((set) => (
+              <View key={set.id} style={[styles.setRow, set.completed && styles.setRowCompleted]}>
+                <Text style={styles.setNumber}>{set.setNumber}</Text>
+                <TextInput
+                  mode="flat"
+                  value={set.weight}
+                  onChangeText={(value) => updateSet(exercise.id, set.id, 'weight', value.replace(/[^0-9.]/g, ''))}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={colors.mutedText}
+                  style={styles.compactInput}
+                  underlineColor="transparent"
+                  activeUnderlineColor="transparent"
+                  textColor={colors.text}
+                  contentStyle={styles.compactInputContent}
+                />
+                <TextInput
+                  mode="flat"
+                  value={set.reps}
+                  onChangeText={(value) => updateSet(exercise.id, set.id, 'reps', value.replace(/[^0-9]/g, ''))}
+                  keyboardType="number-pad"
+                  placeholder="0"
+                  placeholderTextColor={colors.mutedText}
+                  style={styles.compactInput}
+                  underlineColor="transparent"
+                  activeUnderlineColor="transparent"
+                  textColor={colors.text}
+                  contentStyle={styles.compactInputContent}
+                />
+                <Pressable onPress={() => toggleSetCompletion(exercise.id, set.id)} style={styles.checkCell}>
+                  <View style={[styles.checkBubble, set.completed && styles.checkBubbleActive]}>
+                    <MaterialCommunityIcons name="check" size={14} color={set.completed ? colors.background : colors.mutedText} />
+                  </View>
+                </Pressable>
+              </View>
+            ))}
+
+            <Pressable style={({ pressed }) => [styles.addSetButton, pressed && styles.buttonPressed]} onPress={() => addSet(exercise.id)}>
+              <Text variant="titleMedium" style={styles.addSetButtonText}>
+                + Add Set
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    );
+  };
 
   // const renderActiveWorkout = () => {
   //   if (!sessionActive) {
@@ -852,20 +890,25 @@ const resetWorkout = () => {
       <View style={styles.summaryCard}>
         <View style={styles.summaryRow}>
           <View style={styles.summaryItem}>
-            <Text style={styles.summaryLabel}>Duration</Text>
-            <Text style={styles.summaryValue}>{countdownActive ? formatClock(countdownSeconds) : formatClock(elapsedSeconds)}</Text>
+            <View style={styles.summaryIconRow}>
+              <MaterialCommunityIcons name="dumbbell" size={16} color={colors.primary} />
+              <Text style={styles.summaryLabel}>Exercises</Text>
+            </View>
+            <Text style={styles.summaryValue}>{exercises.length}</Text>
           </View>
           <View style={styles.summaryItem}>
-            <Text style={styles.summaryLabel}>Volume</Text>
-            <Text style={styles.summaryValue}>{Math.round(totalVolume)} kg</Text>
+            <View style={styles.summaryIconRow}>
+              <MaterialCommunityIcons name="checkbox-marked-outline" size={16} color={colors.secondary} />
+              <Text style={styles.summaryLabel}>Sets Done</Text>
+            </View>
+            <Text style={styles.summaryValue}>{completedSets}</Text>
           </View>
           <View style={styles.summaryItem}>
-            <Text style={styles.summaryLabel}>Sets</Text>
-            <Text style={styles.summaryValue}>{totalSets}</Text>
-          </View>
-          <View style={styles.summaryIconGroup}>
-            <MaterialCommunityIcons name="human-male" size={28} color={colors.text} />
-            <MaterialCommunityIcons name="human-female" size={28} color={colors.text} />
+            <View style={styles.summaryIconRow}>
+              <MaterialCommunityIcons name="clock-outline" size={16} color={colors.mutedText} />
+              <Text style={styles.summaryLabel}>Duration</Text>
+            </View>
+            <Text style={styles.summaryValue}>{formatClock(elapsedSeconds)}</Text>
           </View>
         </View>
       </View>
@@ -915,11 +958,19 @@ return (
               <Text variant="titleLarge" style={styles.modalTitle}>
                 Add Exercise
               </Text>
-              <Pressable onPress={createCustomExercise} hitSlop={10}>
-                <Text variant="titleMedium" style={styles.modalHeaderAction}>
-                  Create
-                </Text>
-              </Pressable>
+              {selectedPickerExercises.length > 0 ? (
+                <Pressable onPress={addSelectedExercises} hitSlop={10}>
+                  <Text variant="titleMedium" style={[styles.modalHeaderAction, { fontWeight: '700' }]}>
+                    Add ({selectedPickerExercises.length})
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable onPress={createCustomExercise} hitSlop={10}>
+                  <Text variant="titleMedium" style={styles.modalHeaderAction}>
+                    Create
+                  </Text>
+                </Pressable>
+              )}
             </View>
 
             <TextInput
@@ -972,14 +1023,18 @@ return (
                 const detail = getExerciseDetail(item.name);
                 const imageSource = getExerciseImageSource(item.name, item.category);
                 const imageUri = imageSource.uri;
-                const isSvg = isSvgUrl(imageUri);
+                const isSvg = imageUri ? isSvgUrl(imageUri) : false;
                 const isExpanded = expandedPickerExercise === item.id;
                 return (
                   <View style={styles.pickerCard}>
                     <View style={styles.pickerCardMain}>
-                      {isSvg ? (
-                        <View style={styles.pickerThumb}>
-                          <SvgUri uri={imageUri} width="100%" height="100%" />
+                      {isSvg || !imageUri ? (
+                        <View style={[styles.pickerThumb, { backgroundColor: `${categoryColors[item.category as WorkoutCategory] || colors.primary}15`, justifyContent: 'center', alignItems: 'center' }]}>
+                          <MaterialCommunityIcons
+                            name={categoryIcons[item.category as WorkoutCategory] || 'dumbbell'}
+                            size={24}
+                            color={categoryColors[item.category as WorkoutCategory] || colors.primary}
+                          />
                         </View>
                       ) : (
                         <Image
@@ -1000,27 +1055,31 @@ return (
                         </Text>
                       </Pressable>
                       <Pressable
-                        style={({ pressed }) => [styles.pickerAddBtn, pressed && { opacity: 0.7 }]}
-                        onPress={() => addExercise(item)}
+                        style={({ pressed }) => [
+                          styles.pickerAddBtn,
+                          selectedPickerExercises.some((t) => t.id === item.id) && styles.pickerAddBtnSelected,
+                          pressed && { opacity: 0.7 },
+                        ]}
+                        onPress={() => togglePickerSelection(item)}
                         hitSlop={8}
                       >
-                        <MaterialCommunityIcons name="plus" size={20} color={colors.background} />
+                        <MaterialCommunityIcons
+                          name={selectedPickerExercises.some((t) => t.id === item.id) ? 'check' : 'plus'}
+                          size={20}
+                          color={colors.background}
+                        />
                       </Pressable>
                     </View>
 
                     {isExpanded && (
                       <View style={styles.pickerDetailSection}>
-                        {isSvg ? (
-                          <View style={styles.pickerDetailImage}>
-                            <SvgUri uri={imageUri} width="100%" height="100%" />
-                          </View>
-                        ) : (
+                        {!isSvg && imageUri ? (
                           <Image
                             source={imageSource}
                             style={styles.pickerDetailImage}
                             resizeMode="contain"
                           />
-                        )}
+                        ) : null}
                         <Text style={styles.pickerDetailTitle}>How to perform:</Text>
                         {detail.instructions.map((step, idx) => (
                           <View key={idx} style={styles.pickerInstructionRow}>
@@ -1207,9 +1266,9 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     borderRadius: radius.xl,
-    backgroundColor: 'rgba(59,130,246,0.1)',
+    backgroundColor: 'rgba(59,130,246,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(59,130,246,0.22)',
+    borderColor: 'rgba(59,130,246,0.15)',
     overflow: 'hidden',
   },
   heroImage: {
@@ -1256,7 +1315,7 @@ const styles = StyleSheet.create({
     minHeight: 118,
     borderRadius: radius.lg,
     padding: spacing.md,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     borderWidth: 1,
     borderColor: colors.border,
     justifyContent: 'space-between',
@@ -1276,7 +1335,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: spacing.md,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -1321,7 +1380,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
   },
   timerBadgeText: {
     color: colors.text,
@@ -1334,14 +1393,14 @@ const styles = StyleSheet.create({
     bottom: 20, // Adjust this value based on your tab bar height
     left: 0,
     right: 0,
-    backgroundColor: '#1E232B', // A sleek dark color like in your screenshot
+    backgroundColor: '#0A0E12',
     borderRadius: radius.xl,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.02)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
@@ -1351,7 +1410,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.md,
@@ -1396,12 +1455,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: 8,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
-    borderBottomColor: '#0F1115',
+    borderBottomColor: '#080A0D',
     alignSelf: 'flex-end',
     marginRight: 16,
   },
   popoverSheet: {
-    backgroundColor: '#0F1115',
+    backgroundColor: '#080A0D',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
@@ -1440,7 +1499,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 44,
     right: 0,
-    backgroundColor: '#0F1115',
+    backgroundColor: '#080A0D',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
@@ -1459,14 +1518,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: radius.md,
-    backgroundColor: '#0F1115',
+    backgroundColor: '#080A0D',
   },
   compactTimeInputFull: {
     flex: 1,
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: radius.md,
-    backgroundColor: '#0F1115',
+    backgroundColor: '#080A0D',
   },
   labeledRow: {
     flexDirection: 'row',
@@ -1476,10 +1535,12 @@ const styles = StyleSheet.create({
   },
   
   finishButton: {
-    backgroundColor: '#0F8BFF',
+    backgroundColor: '#1A1A22',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   finishButtonText: {
     color: colors.text,
@@ -1487,36 +1548,36 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     borderRadius: radius.lg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
   },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    justifyContent: 'space-between',
   },
   summaryItem: {
     flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  summaryIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
   },
   summaryLabel: {
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
-    fontSize: 12,
+    fontSize: 11,
   },
   summaryValue: {
     color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
-    fontSize: 18,
-  },
-  summaryIconGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingLeft: 4,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 20,
   },
   emptyStateCard: {
     minHeight: 250,
@@ -1551,7 +1612,9 @@ const styles = StyleSheet.create({
   primaryButton: {
     minHeight: 38,
     borderRadius: radius.lg,
-    backgroundColor: '#0F8BFF',
+    backgroundColor: '#1A1A22',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
@@ -1572,7 +1635,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 36,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.sm,
@@ -1589,18 +1652,20 @@ const styles = StyleSheet.create({
     fontFamily: 'Poppins_600SemiBold',
   },
   exerciseCard: {
-    gap: 2,
-    padding: spacing.xs,
+    gap: 0,
     borderRadius: radius.xl,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
   },
   exerciseHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
   exerciseHeaderLeft: {
     flexDirection: 'row',
@@ -1609,28 +1674,72 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   exerciseAvatar: {
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  exerciseImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: colors.card,
+  },
   exerciseHeaderText: {
     flex: 1,
   },
+  exerciseHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  removeExerciseBtn: {
+    padding: 2,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  statusBadgeDone: {
+    backgroundColor: 'rgba(34,197,94,0.1)',
+    borderColor: 'rgba(34,197,94,0.3)',
+  },
+  statusBadgeText: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 12,
+  },
+  statusBadgeTextDone: {
+    color: '#22C55E',
+  },
+  exerciseBody: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    gap: 2,
+  },
   exerciseName: {
-    color: colors.secondary,
+    color: colors.text,
     fontFamily: 'Poppins_600SemiBold',
+    fontSize: 15,
   },
   exerciseMeta: {
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
   },
   notesInput: {
     backgroundColor: 'transparent',
   },
   notesOutline: {
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: 'rgba(255,255,255,0.02)',
     borderRadius: radius.md,
   },
   notesContent: {
@@ -1649,48 +1758,57 @@ const styles = StyleSheet.create({
   setTableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 4,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.02)',
+    marginBottom: 4,
   },
   setHeaderSet: {
     color: colors.mutedText,
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: 'Poppins_600SemiBold',
-    width: 24,
-    textAlign: 'center',
+    width: 40,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  setHeaderPrevious: {
+  setHeaderKg: {
     color: colors.mutedText,
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: 'Poppins_600SemiBold',
-    flex: 1.2,
-  },
-  setHeaderInput: {
-    color: colors.mutedText,
-    fontSize: 12,
-    fontFamily: 'Poppins_600SemiBold',
-    width: 46,
+    flex: 1,
     textAlign: 'center',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  setHeaderReps: {
+    color: colors.mutedText,
+    fontSize: 11,
+    fontFamily: 'Poppins_600SemiBold',
+    flex: 1,
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   checkHeaderCell: {
-    width: 34,
+    width: 40,
     alignItems: 'center',
   },
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
+    paddingVertical: 10,
     paddingHorizontal: 4,
     borderRadius: radius.md,
   },
   setRowCompleted: {
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: 'rgba(6,182,212,0.04)',
   },
   setNumber: {
     color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
-    width: 24,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 15,
+    width: 40,
   },
   previousValue: {
     color: colors.mutedText,
@@ -1698,53 +1816,57 @@ const styles = StyleSheet.create({
     flex: 1.2,
   },
   compactInput: {
-    width: 46,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    flex: 1,
+    backgroundColor: 'transparent',
     borderRadius: radius.sm,
     borderTopLeftRadius: radius.sm,
     borderTopRightRadius: radius.sm,
   },
   compactInputContent: {
     color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
+    fontFamily: 'Poppins_700Bold',
     textAlign: 'center',
-    fontSize: 14,
+    fontSize: 15,
   },
   checkCell: {
-    width: 34,
+    width: 40,
     alignItems: 'center',
   },
   checkBubble: {
-    width: 28,
-    height: 28,
+    width: 30,
+    height: 30,
     borderRadius: 999,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'transparent',
   },
   checkBubbleActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   addSetButton: {
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(6,182,212,0.3)',
+    backgroundColor: 'rgba(6,182,212,0.04)',
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: spacing.sm,
   },
   addSetButtonText: {
-    color: colors.text,
+    color: colors.primary,
     fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
   },
   buttonPressed: {
     opacity: 0.84,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: '#0A0A0B',
+    backgroundColor: '#030305',
   },
   transparentBackdrop: {
     backgroundColor: 'transparent',
@@ -1754,7 +1876,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingHorizontal: spacing.md,
     gap: spacing.md,
-    backgroundColor: '#0A0A0B',
+    backgroundColor: '#030305',
   },
   settingsSheet: {
     marginTop: 'auto',
@@ -1764,7 +1886,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    backgroundColor: '#0F1115',
+    backgroundColor: '#080A0D',
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -1785,7 +1907,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   searchInput: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
   },
   searchOutline: {
     borderWidth: 0,
@@ -1800,7 +1922,7 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1833,9 +1955,9 @@ const styles = StyleSheet.create({
   },
   pickerCard: {
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: 'rgba(255,255,255,0.02)',
     overflow: 'hidden',
     marginBottom: spacing.sm,
   },
@@ -1871,12 +1993,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pickerAddBtnSelected: {
+    backgroundColor: '#22C55E',
+  },
   pickerDetailSection: {
     padding: spacing.md,
     paddingTop: 0,
     gap: spacing.xs,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.06)',
+    borderTopColor: 'rgba(255,255,255,0.02)',
   },
   pickerDetailImage: {
     width: '100%',
@@ -1965,7 +2090,7 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
     alignItems: 'center',
     justifyContent: 'center',
   },

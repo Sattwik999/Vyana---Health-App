@@ -3,6 +3,8 @@ import {
   getUserProfile,
   getMealLogsByDate,
   getSleepLogsByDate,
+  getMeditationHistory,
+  getMeditationStats,
 } from './offlineDatabase';
 
 function formatValue(value: unknown, fallback = 'Not available') {
@@ -13,11 +15,13 @@ function formatValue(value: unknown, fallback = 'Not available') {
 }
 
 export async function getAIContextContext() {
-  const [profile, metrics, mealLogs, sleepLogs] = await Promise.all([
+  const [profile, metrics, mealLogs, sleepLogs, meditationStats, meditationLogs] = await Promise.all([
     getUserProfile(),
     getLatestDailyMetrics(),
     getMealLogsByDate().catch(() => []),
     getSleepLogsByDate().catch(() => []),
+    getMeditationStats(7).catch(() => ({ totalSessions: 0, totalMinutes: 0, averageMinutes: 0, mostCommonMood: 'good' })),
+    getMeditationHistory(7).catch(() => []),
   ]);
 
   // ─── User Profile ──────────────────────────────────────────────────────────
@@ -80,6 +84,22 @@ export async function getAIContextContext() {
     }
   }
 
+  // ─── Meditation History ─────────────────────────────────────────────────────
+  let meditationSection = 'No meditation sessions logged this week.';
+  if (meditationStats.totalSessions > 0) {
+    const recentList = meditationLogs
+      .slice(0, 5)
+      .map((m) => `  - ${m.date}: ${m.duration_minutes} min, mood: ${m.mood}`)
+      .join('\n');
+    meditationSection = [
+      `Sessions this week: ${meditationStats.totalSessions}`,
+      `Total minutes: ${meditationStats.totalMinutes}`,
+      `Average session: ${meditationStats.averageMinutes} min`,
+      `Most common post-meditation mood: ${meditationStats.mostCommonMood}`,
+      `Recent sessions:\n${recentList}`,
+    ].join('\n');
+  }
+
   return [
     'Use the following user context to personalize health, nutrition, and fitness advice.',
     '',
@@ -98,12 +118,18 @@ export async function getAIContextContext() {
     '## Today\'s Sleep',
     sleepSection,
     '',
+    '## Meditation History (Last 7 Days)',
+    meditationSection,
+    '',
     '## Instructions',
     '- Use the protein and sleep data to give personalized recommendations.',
     '- If protein intake is below goal, suggest high-protein meals or snacks.',
     '- If sleep is below goal, suggest sleep improvement tips.',
     '- Reference their actual numbers when giving advice (e.g. "You\'ve had 45g protein so far, you need 85g more").',
     '- Tailor workout intensity based on sleep quality.',
+    '- Use meditation data to encourage consistency, suggest session lengths, and correlate mood with practice.',
+    '- If the user has been meditating regularly, acknowledge their streak and suggest progression.',
+    '- If meditation frequency is low, gently encourage incorporating short sessions.',
     '- Follow health and safety rules. Never diagnose medical conditions.',
   ].join('\n');
 }

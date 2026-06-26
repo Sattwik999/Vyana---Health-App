@@ -97,7 +97,7 @@ export function DashboardScreen() {
 //   const palette = [
 //     '#23469d',
 //     '#38BDF8',
-//     '#d22c8a',
+//     '#f2d2ffff',
 //     '#A78BFA',
 //     '#14B8A6',
 //   ];
@@ -277,7 +277,7 @@ export function DashboardScreen() {
 //   const sleepProgress = toPercent(sleepHours, sleepGoal);
 const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const palette = ['#23469d', '#38BDF8', '#d22c8a', '#A78BFA', '#14B8A6'];
+  const palette = ['#23469d', '#38BDF8', '#d499ba', '#A78BFA'];
   
   const [stepsModalVisible, setStepsModalVisible] = useState(false);
   const [caloriesModalVisible, setCaloriesModalVisible] = useState(false);
@@ -417,16 +417,6 @@ const navigation = useNavigation<any>();
     await updateTodayMetrics({ sleep_hours: sleepTotal });
   };
 
-  // --- HELPERS ---
-
-  // <-- MISSING FUNCTION ADDED HERE -->
-  // const handleSaveGoal = (metric: string, newGoal: number) => {
-  //   if (!updateUser) return;
-  //   if (metric === 'steps') updateUser({ stepGoal: newGoal });
-  //   if (metric === 'calories') updateUser({ calorieGoal: newGoal });
-  //   if (metric === 'protein') updateUser({ proteinGoal: newGoal });
-  //   if (metric === 'sleep') updateUser({ sleepGoal: newGoal });
-  // };
   const handleSaveGoal = (metric: string, newGoal: number) => {
     if (!updateGoals) return;
     
@@ -750,7 +740,7 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   heroBannerImageStyle: {
-    opacity: 0.18,
+    opacity: 0.28,
     resizeMode: 'cover',
   },
   heroBannerVignette: {
@@ -769,7 +759,7 @@ const styles = StyleSheet.create({
     gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 2,
     paddingVertical: spacing.xl,
   },
   greeting: {
@@ -803,7 +793,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
-    backgroundColor: 'rgba(255,255,255,0.02)',
+    backgroundColor: 'rgba(174, 112, 112, 0.02)',
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 112,

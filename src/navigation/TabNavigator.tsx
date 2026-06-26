@@ -15,7 +15,7 @@ const Tab = createBottomTabNavigator<BottomTabParamList>();
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 const iconByRoute: Record<keyof BottomTabParamList, IconName> = {
-  Dashboard: 'view-dashboard-outline',
+  Dashboard: 'home-outline',
   Routine: 'checkbox-marked-circle-outline',
   Gym: 'weight-lifter',
   Profile: 'account-circle-outline',
@@ -35,10 +35,17 @@ export function TabNavigator() {
         },
         // provide icon name to custom tab bar
         tabBarIconName: iconByRoute[route.name],
+        tabBarStyle: {
+          position: 'absolute',
+          bottom: 25, // Moves the tab bar up
+          backgroundColor: 'transparent', // Ensures the background doesn't block the screen
+          elevation: 0,
+          borderTopWidth: 0,
+        },
       })}
       tabBar={(props) => <GlassTabBar {...props} />}
     >
-      <Tab.Screen name="Dashboard" component={DashboardScreen} />
+      <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ tabBarLabel: 'Home' }} />
       <Tab.Screen name="Routine" component={RoutineScreen} />
       <Tab.Screen name="Gym" component={GymScreen} />
       

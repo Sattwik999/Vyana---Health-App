@@ -7,7 +7,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 
-import { colors, spacing, radius } from '../constants/theme';
+import { colors, spacing } from '../constants/theme';
 
 export default function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -25,7 +25,7 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
   return (
     <View pointerEvents="box-none" style={[styles.container, { paddingBottom: insets.bottom ? insets.bottom : 16 }]}>
       <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.85)']}
+        colors={['transparent', 'rgba(0,0,0,0.6)', 'rgba(0, 0, 0, 0.85)']}
         style={styles.fadeGradient}
         pointerEvents="none"
       />
@@ -61,10 +61,10 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
                 key="vyana-center"
                 style={styles.tabButton}
                 onPress={() => nav.navigate('AIChat')}
-                activeOpacity={0.8}
+                activeOpacity={0.3}
               >
-                <MaterialCommunityIcons name="creation-outline" size={24} color={colors.mutedText} />
-                <Text style={[styles.label, { color: colors.mutedText }]}>Vyana AI</Text>
+                <MaterialCommunityIcons name="creation-outline" size={20} color={colors.mutedText} />
+                <Text style={[styles.label, { color: colors.mutedText }]} numberOfLines={1}>Vyana AI</Text>
               </TouchableOpacity>
             ) : null;
 
@@ -77,15 +77,15 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
                   accessibilityLabel={options.tabBarAccessibilityLabel}
                   testID={options.tabBarTestID}
                   onPress={onPress}
-                  style={styles.tabButton}
+                  style={[styles.tabButton, isFocused && styles.activeTabButton]}
                   activeOpacity={0.8}
                 >
                   <MaterialCommunityIcons
                     name={iconName}
-                    size={24}
+                    size={20}
                     color={isFocused ? colors.primary : colors.mutedText}
                   />
-                  <Text style={[styles.label, { color: isFocused ? colors.primary : colors.mutedText }]}>{String(label)}</Text>
+                  <Text numberOfLines={1} style={[styles.label, { color: isFocused ? colors.primary : colors.mutedText }]}>{String(label)}</Text>
                 </TouchableOpacity>
               </React.Fragment>
             );
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     alignItems: 'center',
-    zIndex: 20,
+    zIndex: 30,
   },
   fadeGradient: {
     position: 'absolute',
@@ -114,28 +114,36 @@ const styles = StyleSheet.create({
   },
   blurContainer: {
     width: '92%',
-    borderRadius: radius.xl,
+    borderRadius: 40,
     overflow: Platform.OS === 'android' ? 'hidden' : 'visible',
-    backgroundColor: 'rgba(10,14,20,0.85)'
+    backgroundColor: 'rgba(0, 0, 0, 0.66)'
   },
   inner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.xl,
+    justifyContent: 'space-evenly',
+    paddingVertical: 6,
+    paddingHorizontal: spacing.sm,
+    borderRadius: 30,
     backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)'
   },
   tabButton: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  activeTabButton: {
+    backgroundColor: 'rgba(50, 87, 96, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
   },
   label: {
-    fontSize: 11,
+    fontSize: 10,
     marginTop: 2,
     fontWeight: '600',
   },

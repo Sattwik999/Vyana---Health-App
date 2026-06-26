@@ -14,6 +14,7 @@ import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { PomodoroScreen } from '../screens/PomodoroScreen';
 import { SavedWorkoutsScreen } from '../screens/SavedWorkoutsScreen';
 import { EditProfileScreen } from '../screens/EditProfileScreen';
+import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { WorkoutPlanDetailScreen } from '../screens/WorkoutPlanDetailScreen';
 import { WorkoutPlansScreen } from '../screens/WorkoutPlansScreen';
 import { TabNavigator } from './TabNavigator';
@@ -25,6 +26,7 @@ import { useUserStore } from '../store/useUserStore';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function AppNavigator() {
+  const [showSplash, setShowSplash] = useState(true);
   const [ready, setReady] = useState(false);
   const [profileComplete, setProfileComplete] = useState(false);
   const updateGoals = useUserStore((s) => s.updateGoals);
@@ -61,6 +63,10 @@ export function AppNavigator() {
       mounted = false;
     };
   }, []);
+
+  if (showSplash) {
+    return <WelcomeScreen onComplete={() => setShowSplash(false)} />;
+  }
 
   if (!ready) {
     return (
