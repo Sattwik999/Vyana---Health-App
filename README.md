@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logofinal.png" alt="Vyana Health Logo" width="120" height="120" style="border-radius: 20px;" />
+  <img src="assets/app-icon.png" alt="Vyana Health Logo" width="120" height="120" style="border-radius: 20px;" />
 </p>
 
 <h1 align="center">Vyana Health</h1>

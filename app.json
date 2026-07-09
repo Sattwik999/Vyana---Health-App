@@ -4,7 +4,7 @@
     "slug": "vyana",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/logofinal.png",
+    "icon": "./assets/app-icon.png",
     "userInterfaceStyle": "dark",
     "splash": {
       "image": "./assets/lgof.png",
@@ -13,16 +13,16 @@
     },
     "ios": {
       "supportsTablet": true,
-      "icon": "./assets/logofinal.png"
+      "icon": "./assets/app-icon.png"
     },
     "android": {
       "package": "com.vyanahealth.app",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#0B0F14",
-        "foregroundImage": "./assets/logofinal.png",
-        "backgroundImage": "./assets/logofinal.png",
-        "monochromeImage": "./assets/logofinal.png"
+        "foregroundImage": "./assets/app-icon.png",
+        "backgroundImage": "./assets/app-icon.png",
+        "monochromeImage": "./assets/app-icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -42,7 +42,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/logofinal.png"
+      "favicon": "./assets/app-icon.png"
     },
     "plugins": [
       "expo-secure-store",
