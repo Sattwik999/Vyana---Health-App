@@ -47,27 +47,9 @@ The app is designed with an **Indian-first** approach — the AI assistant under
 
 ## 🏗️ Architecture
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                     React Native UI                       │
-│        (React Native Paper + Custom Glass TabBar)         │
-├─────────────────────────────────────────────────────────┤
-│                   State Management                        │
-│              Zustand Stores (User, Goals)                 │
-├──────────────┬──────────────┬───────────────────────────┤
-│  Health      │   AI Layer   │   Weather Service          │
-│  Connect SDK │  HuggingFace │   Open-Meteo (free)        │
-│  (Steps,     │  Llama 3     │   + expo-location          │
-│   Calories,  │  (context-   │                            │
-│   Distance)  │   aware)     │                            │
-├──────────────┴──────────────┴───────────────────────────┤
-│              SQLite (expo-sqlite, WAL mode)               │
-│  ┌──────────┐ ┌────────┐ ┌──────────┐ ┌─────────────┐  │
-│  │UserProfile│ │DailyMet│ │MealLog   │ │MeditationLog│  │
-│  │          │ │rics    │ │SleepLog  │ │ChatHistory  │  │
-│  └──────────┘ └────────┘ └──────────┘ └─────────────┘  │
-└─────────────────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="assets/architecture.png" alt="Vyana Health Architecture" width="700" />
+</p>
 
 ---
 
