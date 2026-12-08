@@ -38,6 +38,7 @@ Response style:
 - Keep the advice actionable and realistic
 - Use clean markdown-style structure for emphasis and lists when helpful
 - Do not use code fences
+- Do not use tables; use bullet points instead
 - Do not leave raw markdown markers like ** or * visible in the final answer
 - If a response is getting long, continue until the thought is complete
 - Prefer complete answers over abrupt endings

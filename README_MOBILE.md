@@ -52,4 +52,3 @@ Notes & next steps
 
 If you want, I can:
 - Add autoprebuild scripts and a CI workflow for EAS builds
-- Wire `useRoutineStore` to persistent storage (Firestore or AsyncStorage) before building

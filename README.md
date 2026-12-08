@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Expo_SDK-56-000020?logo=expo&logoColor=white" alt="Expo" />
   <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/SQLite-Offline_First-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Llama_3-AI_Powered-FF6F00?logo=meta&logoColor=white" alt="Llama 3" />
+  <img src="https://img.shields.io/badge/Groq-AI_Powered-F55036" alt="Groq" />
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
 </p>
 
@@ -32,16 +32,16 @@ The app is designed with an **Indian-first** approach — the AI assistant under
 | Feature | Description |
 |---------|-------------|
 | 📊 **Smart Dashboard** | Time-based dynamic UI (morning/noon/evening/night), analog clock, weather widget with AQI & rain probability, progress-ring metric cards |
-| 🚶 **Step Tracking** | Real-time hardware step data via Android Health Connect SDK with 15-second polling intervals |
-| 🤖 **AI Health Assistant** | Context-aware chatbot powered by Meta Llama 3 (via Hugging Face) that reads your local data to give personalized advice |
+| 🚶 **Step Tracking** | Android Health Connect totals (de-duplicated across apps) every 15 seconds, plus live steps from the phone's step sensor between Health Connect syncs |
+| 🤖 **AI Health Assistant** | Context-aware chatbot powered by gpt-oss (via Groq) that reads your local data to give personalized advice, with Whisper voice input. It can also act: schedule tasks and repeating reminders, tick things off, log food and sleep, change goals and remember facts, each with Undo |
 | 🧘 **Guided Meditation** | Timed breathing sessions (4-4-6 cycle), ambient OM audio, animated pulsing orb, post-session mood logging |
 | 🧘‍♀️ **Yoga Room** | Age/weight-based yoga plan generator with pose-by-pose timer, 3 focus modes (flexibility/strength/relaxation) |
 | 💪 **Gym & Workouts** | Exercise catalog, custom workout plan creation, saved workout routines, pre-built plans |
-| 🍽️ **Nutrition Tracking** | Meal logging with protein/calorie tracking, daily summaries, goal progress |
+| 🍽️ **Nutrition Tracking** | Say what you ate in chat ("250 g rice and 2 rotis"): calories, protein, carbs and fat are worked out on the phone from a 105-food table with Indian names and portions; dishes not in the table are logged as AI estimates |
 | 😴 **Sleep Tracking** | Manual sleep logging with daily totals and goal tracking |
 | ✅ **Daily Routines** | Task management with morning/afternoon/evening categories, drag-and-drop reordering |
 | ⏱️ **Pomodoro Timer** | Built-in focus timer for productivity |
-| 👤 **Onboarding & Profile** | Multi-step setup (demographics, goals), profile photo support, editable goals |
+| 👤 **Onboarding & Profile** | Guided setup (goal, body, activity, diet, training, daily rhythm) with recommended daily targets; answers are remembered for the AI coach and editable in Profile; resumes where you left off |
 
 ---
 
@@ -64,7 +64,7 @@ The app is designed with an **Indian-first** approach — the AI assistant under
 | **UI** | React Native Paper (MD3 Dark) + Custom Glass Morphism Tab Bar |
 | **Navigation** | React Navigation v7 (Bottom Tabs + Native Stack) |
 | **Health Data** | react-native-health-connect (Android Health Connect SDK) |
-| **AI/LLM** | Hugging Face Inference API — Meta Llama 3 8B / Llama 3.2 1B |
+| **AI/LLM** | Groq API — gpt-oss-120b / gpt-oss-20b, Whisper Large v3 Turbo for voice (Hugging Face optional fallback) |
 | **Weather** | Open-Meteo API (free, no API key) |
 | **Location** | expo-location |
 | **Audio** | expo-audio (meditation ambient sounds) |
@@ -82,7 +82,7 @@ All core data lives in **SQLite locally on-device**. The app works fully without
 
 ### Zero Cost
 - **No backend server** — all data is on-device
-- **Free AI** — Hugging Face free-tier inference with Llama 3 (model fallback + retry logic)
+- **Free AI** — Groq free-tier inference (model fallback + retry logic)
 - **Free weather** — Open-Meteo API requires no API key
 - **No subscription** — the app is completely free to use
 
@@ -111,10 +111,8 @@ cd Vyana---Health-App
 # Install dependencies
 npm install
 
-# Create environment file
-cp .env.example .env
-# Add your Hugging Face API key:
-# EXPO_PUBLIC_HF_API_KEY=your_key_here
+# Create a .env file in the project root with your Groq API key:
+echo "EXPO_PUBLIC_GROQ_API_KEY=your_key_here" > .env
 ```
 
 ### Running the App
@@ -134,9 +132,12 @@ npx expo prebuild
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `EXPO_PUBLIC_HF_API_KEY` | Hugging Face API key for AI chat | Yes (for AI features) |
+| `EXPO_PUBLIC_GROQ_API_KEY` | Groq API key for AI chat and voice input | Yes (for AI features) |
+| `EXPO_PUBLIC_HF_API_KEY` | Hugging Face API key, used only as a fallback when Groq fails | No |
 
-> 💡 Get a free API key at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
+> 💡 Get a free Groq API key at [console.groq.com/keys](https://console.groq.com/keys)
+>
+> ⚠️ `EXPO_PUBLIC_` values are built into the app, so anyone with the APK can extract them. Use a key you can revoke, and route requests through your own server before a public release.
 
 ---
 
@@ -189,7 +190,9 @@ src/
 │   ├── chatHistoryService.ts # Chat persistence layer
 │   ├── healthConnect.ts      # Health Connect SDK wrapper
 │   ├── stepTracker.ts        # Singleton step polling service
-│   ├── huggingface.ts        # LLM API with fallback/retry
+│   ├── aiProviders.ts        # AI providers (Groq, Hugging Face), models, request body
+│   ├── aiChat.ts             # Chat request with model fallback/retry
+│   ├── aiChatStream.ts       # Streaming chat request
 │   ├── weather.ts            # Open-Meteo weather service
 │   └── aiContext.ts          # Dynamic AI prompt builder from user data
 ├── store/
@@ -216,7 +219,13 @@ Full native integration with Android's Health Connect SDK:
 - Fallback UI with Play Store link if Health Connect isn't installed
 
 ### Model Fallback Strategy
-The AI service tries **Llama 3 8B** first, then falls back to **Llama 3.2 1B** if quota/rate limits are hit. Each model attempt includes a retry with backoff for 429/503 errors.
+The AI service tries Groq's **gpt-oss-120b** first, then **gpt-oss-20b**. Each model has its own rate limit, so a 429 moves straight to the next model, and a 503 is retried once. If `EXPO_PUBLIC_HF_API_KEY` is also set, Hugging Face's Llama models are tried last. Only recent chat history is sent, to stay under Groq's free-tier limit of 8K tokens per minute.
+
+### Chat Agent
+The chat can act in the app through tools that run on the phone (`src/services/agent`): `get_day`, `get_history`, `add_task`, `update_task`, `log_sleep`, `log_food`, `set_goal` and `remember`. Changes happen straight away and each one shows in the chat with **Undo**. Tools check every input, block duplicate tasks, and allow at most 5 changes per message. Run the offline tests with `sh tests/run-agent.sh`.
+
+### Food Data
+When you log food in chat, the AI only reads your sentence; the numbers come from `src/data/foodTable.ts`, so the same input always gives the same result. Nutrition per 100 g is from **USDA FoodData Central** (public domain, CC0): U.S. Department of Agriculture, Agricultural Research Service, FoodData Central, [fdc.nal.usda.gov](https://fdc.nal.usda.gov). Indian names and portion sizes (roti, katori, plate…) are Vyana's own approximations. To rebuild the table, download the SR Legacy and FNDDS CSV files from FoodData Central and run `python3 -I scripts/food-table/build_food_table.py <usda-dir> src/data/foodTable.ts`.
 
 ---
 

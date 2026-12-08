@@ -1,6 +1,6 @@
-import { useNavigation } from '@react-navigation/native';
-import { useEffect, useMemo, useState } from 'react';
-import { Dimensions, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Dimensions, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
 import { Card, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line } from 'react-native-svg';
@@ -42,9 +42,9 @@ function getTimeBasedImage(date: Date) {
   // 6:31 PM onwards (and before 5 AM)
   return nightImg;
 }
-import { formatCompactDate, toPercent } from '../utils/date';
+import { formatCompactDate, toLocalDateKey, toPercent } from '../utils/date';
 import { motivationalQuotes } from '../utils/mockData';
-import { useUserStore } from '../store/useUserStore';
+import { firstNameOf, useUserStore } from '../store/useUserStore';
 import { getDashboardWeather } from '../services/weather';
 import { StepsModal } from '../components/modals/StepsModal';
 import { CaloriesModal } from '../components/modals/CaloriesModal';
@@ -339,87 +339,103 @@ const navigation = useNavigation<any>();
     return () => { active = false; };
   }, []);
 
-  // Load today's non-step metrics from SQLite (protein, sleep, etc.)
-  useEffect(() => {
-    let active = true;
-    const loadMetrics = async () => {
-      const todayMetrics = await getOrCreateTodayMetrics();
-      if (todayMetrics && active) setDailyMetrics(todayMetrics);
-    };
+  // ─── Today's protein, sleep and saved totals ──────────────────────────────
+  // The Dashboard tab stays mounted, so loading once left these on yesterday's
+  // numbers after midnight. They now reload when the screen comes into view
+  // and whenever the date changes while it is open.
+  const todayKey = toLocalDateKey(now);
+  const loadRequest = useRef(0);
 
-    void loadMetrics();
-    return () => { active = false; };
+  const loadTodayData = useCallback(async () => {
+    const request = ++loadRequest.current;
+    try {
+      const [metrics, meals, sleepTotal, sleepLogs] = await Promise.all([
+        getOrCreateTodayMetrics(),
+        getMealLogsByDate(),
+        getTotalSleepByDate(),
+        getSleepLogsByDateWithId(),
+      ]);
+      // Only the newest load may update the screen (an older one could finish later).
+      if (request !== loadRequest.current) return;
+      setDailyMetrics(metrics);
+      setTodayMeals(meals);
+      setTodaySleepTotal(sleepTotal);
+      setTodaySleepLogs(sleepLogs);
+    } catch (error) {
+      console.warn("[Dashboard] Could not load today's data:", error);
+    }
   }, []);
 
-  // Load today's meal logs and sleep total
+  // Coming back to the Dashboard: bring the clock (date, greeting) up to date.
+  useFocusEffect(
+    useCallback(() => {
+      setNow(new Date());
+    }, []),
+  );
+
+  // On focus, and again if the date changes while the Dashboard is in view.
+  useFocusEffect(
+    useCallback(() => {
+      void loadTodayData();
+    }, [loadTodayData, todayKey]),
+  );
+
+  // Ignore loads that finish after the screen is gone.
+  useEffect(() => () => {
+    loadRequest.current++;
+  }, []);
+
+  // Back from the background: update the clock now rather than within a minute,
+  // so a new day (and its data) shows straight away.
   useEffect(() => {
-    let active = true;
-    const loadLogs = async () => {
-      const meals = await getMealLogsByDate();
-      const sleepTotal = await getTotalSleepByDate();
-      const sleepLogs = await getSleepLogsByDateWithId();
-      if (active) {
-        setTodayMeals(meals);
-        setTodaySleepTotal(sleepTotal);
-        setTodaySleepLogs(sleepLogs);
-      }
-    };
-    loadLogs();
-    return () => { active = false; };
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow(new Date());
+    });
+    return () => subscription.remove();
   }, []);
 
   // --- HANDLERS ---
 
+  /** Saves today's protein total for daily history, then refreshes the cards. */
+  const syncProtein = async () => {
+    const meals = await getMealLogsByDate();
+    await updateTodayMetrics({ protein_grams: meals.reduce((sum, m) => sum + m.protein_grams, 0) });
+    await loadTodayData();
+  };
+
+  /** Saves today's sleep total for daily history, then refreshes the cards. */
+  const syncSleep = async () => {
+    await updateTodayMetrics({ sleep_hours: await getTotalSleepByDate() });
+    await loadTodayData();
+  };
+
   const handleAddProtein = async (grams: number) => {
     await insertMealLog('Protein', grams);
-    const meals = await getMealLogsByDate();
-    setTodayMeals(meals);
-    // Sync protein total to DailyMetrics for daily history
-    const totalProtein = meals.reduce((sum, m) => sum + m.protein_grams, 0);
-    await updateTodayMetrics({ protein_grams: totalProtein });
+    await syncProtein();
   };
 
   const handleAddMeal = async (name: string, grams: number) => {
     await insertMealLog(name, grams);
-    const meals = await getMealLogsByDate();
-    setTodayMeals(meals);
-    // Sync protein total to DailyMetrics for daily history
-    const totalProtein = meals.reduce((sum, m) => sum + m.protein_grams, 0);
-    await updateTodayMetrics({ protein_grams: totalProtein });
+    await syncProtein();
   };
 
   const handleDeleteMeal = async (id: number) => {
     await deleteMealLog(id);
-    const meals = await getMealLogsByDate();
-    setTodayMeals(meals);
-    // Sync protein total to DailyMetrics for daily history
-    const totalProtein = meals.reduce((sum, m) => sum + m.protein_grams, 0);
-    await updateTodayMetrics({ protein_grams: totalProtein });
+    await syncProtein();
   };
 
   const handleLogSleep = async (hours: number) => {
     await insertSleepLog(hours);
-    const sleepTotal = await getTotalSleepByDate();
-    const sleepLogs = await getSleepLogsByDateWithId();
-    setTodaySleepTotal(sleepTotal);
-    setTodaySleepLogs(sleepLogs);
-    // Sync sleep total to DailyMetrics for daily history
-    await updateTodayMetrics({ sleep_hours: sleepTotal });
+    await syncSleep();
   };
 
   const handleDeleteSleepLog = async (id: number) => {
     await deleteSleepLog(id);
-    const sleepTotal = await getTotalSleepByDate();
-    const sleepLogs = await getSleepLogsByDateWithId();
-    setTodaySleepTotal(sleepTotal);
-    setTodaySleepLogs(sleepLogs);
-    // Sync sleep total to DailyMetrics for daily history
-    await updateTodayMetrics({ sleep_hours: sleepTotal });
+    await syncSleep();
   };
 
+  // updateGoals also saves to SQLite, so these survive a restart and reach the AI coach.
   const handleSaveGoal = (metric: string, newGoal: number) => {
-    if (!updateGoals) return;
-    
     if (metric === 'steps') updateGoals({ stepGoal: newGoal });
     if (metric === 'calories') updateGoals({ calorieGoal: newGoal });
     if (metric === 'protein') updateGoals({ proteinGoal: newGoal });
@@ -427,12 +443,14 @@ const navigation = useNavigation<any>();
   };
 
   // --- COMPUTED VALUES ---
-  const name = user?.displayName?.split(' ')[0] ?? 'Champion';
+  const name = firstNameOf(user) || 'Champion';
   const steps = trackedSteps > 0 ? trackedSteps : (dailyMetrics?.steps ?? 0);
   const stepGoal = user?.stepGoal ?? 0;
   const caloriesEaten = trackedCalories > 0 ? trackedCalories : (dailyMetrics?.caloriesBurnt ?? 0);
   const calorieGoal = user?.calorieGoal ?? 0;
   const protein = todayMeals.reduce((sum, m) => sum + m.protein_grams, 0);
+  // Calories from food logged in chat (meals added by hand only record protein).
+  const caloriesFromFood = Math.round(todayMeals.reduce((sum, m) => sum + (m.calories ?? 0), 0));
   const proteinGoal = user?.proteinGoal ?? 0;
   const sleepHours = todaySleepTotal;
   const sleepGoal = user?.sleepGoal ?? 0;
@@ -619,7 +637,11 @@ const navigation = useNavigation<any>();
           value={caloriesEaten.toLocaleString()}
           subtitle={`${calorieGoal.toLocaleString()} target`}
           accent={colors.secondary}
-          footer={`${Math.round(caloriesProgress * 100)}% of target`}
+          footer={
+            caloriesFromFood > 0
+              ? `${Math.round(caloriesProgress * 100)}% · ${caloriesFromFood.toLocaleString()} eaten`
+              : `${Math.round(caloriesProgress * 100)}% of target`
+          }
           progress={caloriesProgress}
           onPress={() => setCaloriesModalVisible(true)}
           backgroundImage={calorieImg}

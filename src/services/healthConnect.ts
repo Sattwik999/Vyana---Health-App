@@ -3,22 +3,26 @@ import {
   initialize,
   requestPermission,
   getGrantedPermissions,
-  readRecords,
+  aggregateRecord,
+  aggregateGroupByPeriod,
   getSdkStatus,
   SdkAvailabilityStatus,
 } from 'react-native-health-connect';
 
+import { toLocalDateKey } from '../utils/date';
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type StepRecord = {
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD, local day
   steps: number;
 };
 
 export type HealthSnapshot = {
   steps: number;
-  calories: number;
-  distanceKm: number;
+  /** Null when it could not be read (e.g. permission not granted); keep the last value. */
+  calories: number | null;
+  distanceKm: number | null;
 };
 
 export type HealthConnectStatus =
@@ -189,121 +193,72 @@ export async function requestHealthPermissions(): Promise<boolean> {
 // ─── Read Today's Data ────────────────────────────────────────────────────────
 
 /**
- * Get today's health snapshot (steps, calories, distance) from Health Connect.
+ * Today's steps, calories and distance from Health Connect.
+ *
+ * Uses aggregate queries: Health Connect de-duplicates data written by several
+ * apps (say Google Fit and a watch both counting the same walk), where adding up
+ * raw records would count it twice. Throws if steps cannot be read, so callers
+ * keep showing the last good numbers instead of dropping to zero.
  */
 export async function getTodayHealthSnapshot(): Promise<HealthSnapshot> {
-  const fallback: HealthSnapshot = { steps: 0, calories: 0, distanceKm: 0 };
-
   if (!isInitialized) {
     const ok = await initHealthConnect();
-    if (!ok) return fallback;
+    if (!ok) throw new Error('Health Connect is not available');
   }
 
   const now = new Date();
-  const startOfDay = new Date(now);
-  startOfDay.setHours(0, 0, 0, 0);
-
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const timeRangeFilter = {
     operator: 'between' as const,
     startTime: startOfDay.toISOString(),
     endTime: now.toISOString(),
   };
 
-  try {
-    // Read steps
-    const stepsResult = await readRecords('Steps', { timeRangeFilter });
-    const totalSteps = stepsResult.records.reduce(
-      (sum, record) => sum + (record.count ?? 0),
-      0
-    );
+  const steps = await aggregateRecord({ recordType: 'Steps', timeRangeFilter });
+  // Calories and distance are optional: their permissions may not be granted.
+  const [calories, distance] = await Promise.all([
+    aggregateRecord({ recordType: 'TotalCaloriesBurned', timeRangeFilter }).catch(() => null),
+    aggregateRecord({ recordType: 'Distance', timeRangeFilter }).catch(() => null),
+  ]);
 
-    // Read calories
-    let totalCalories = 0;
-    try {
-      const caloriesResult = await readRecords('TotalCaloriesBurned', { timeRangeFilter });
-      totalCalories = caloriesResult.records.reduce(
-        (sum, record) => sum + (record.energy?.inKilocalories ?? 0),
-        0
-      );
-    } catch {
-      // Calories permission might not be granted
-    }
-
-    // Read distance
-    let totalDistanceKm = 0;
-    try {
-      const distanceResult = await readRecords('Distance', { timeRangeFilter });
-      totalDistanceKm = distanceResult.records.reduce(
-        (sum, record) => sum + ((record.distance?.inMeters ?? 0) / 1000),
-        0
-      );
-    } catch {
-      // Distance permission might not be granted
-    }
-
-    return {
-      steps: Math.round(totalSteps),
-      calories: Math.round(totalCalories),
-      distanceKm: Math.round(totalDistanceKm * 10) / 10,
-    };
-  } catch (error) {
-    console.error('[HealthConnect] Read today snapshot failed:', error);
-    return fallback;
-  }
+  return {
+    steps: Math.round(steps.COUNT_TOTAL ?? 0),
+    calories: calories ? Math.round(calories.ENERGY_TOTAL?.inKilocalories ?? 0) : null,
+    distanceKm: distance ? Math.round((distance.DISTANCE?.inMeters ?? 0) / 100) / 10 : null,
+  };
 }
 
 // ─── Historical Data ──────────────────────────────────────────────────────────
 
 /**
- * Get step history for the past N days from Health Connect.
- * Returns an array of { date, steps } sorted oldest first.
+ * Steps per local day for the last N days (today included), oldest first.
+ * One aggregate query grouped by day; Health Connect slices the days in the
+ * phone's time zone, so each bar runs midnight to midnight local time.
+ * Throws on failure so callers can keep the previous history.
  */
 export async function getStepHistory(days: number = 7): Promise<StepRecord[]> {
   if (!isInitialized) {
     const ok = await initHealthConnect();
-    if (!ok) return [];
+    if (!ok) throw new Error('Health Connect is not available');
   }
 
   const now = new Date();
-  const startDate = new Date(now);
-  startDate.setDate(startDate.getDate() - days);
-  startDate.setHours(0, 0, 0, 0);
+  const firstDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 
-  const timeRangeFilter = {
-    operator: 'between' as const,
-    startTime: startDate.toISOString(),
-    endTime: now.toISOString(),
-  };
+  const groups = await aggregateGroupByPeriod({
+    recordType: 'Steps',
+    timeRangeFilter: { operator: 'between', startTime: firstDay.toISOString(), endTime: tomorrow.toISOString() },
+    timeRangeSlicer: { period: 'DAYS', length: 1 },
+  });
 
-  try {
-    const result = await readRecords('Steps', { timeRangeFilter });
+  // Each group's startTime is a local date-time such as "2026-12-08T00:00".
+  const stepsByDate = new Map(groups.map((g) => [g.startTime.slice(0, 10), Math.round(g.result.COUNT_TOTAL ?? 0)]));
 
-    // Group steps by date
-    const stepsByDate = new Map<string, number>();
-
-    for (const record of result.records) {
-      const recordDate = new Date(record.startTime).toISOString().slice(0, 10);
-      const existing = stepsByDate.get(recordDate) ?? 0;
-      stepsByDate.set(recordDate, existing + (record.count ?? 0));
-    }
-
-    // Build array for all requested days
-    const history: StepRecord[] = [];
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date(now);
-      date.setDate(date.getDate() - i);
-      const dateKey = date.toISOString().slice(0, 10);
-      history.push({
-        date: dateKey,
-        steps: Math.round(stepsByDate.get(dateKey) ?? 0),
-      });
-    }
-
-    return history;
-  } catch (error) {
-    console.error('[HealthConnect] Read step history failed:', error);
-    return [];
-  }
+  return Array.from({ length: days }, (_, i) => {
+    const date = toLocalDateKey(new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + i));
+    return { date, steps: stepsByDate.get(date) ?? 0 };
+  });
 }
 
 /**

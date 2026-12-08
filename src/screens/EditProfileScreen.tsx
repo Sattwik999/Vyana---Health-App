@@ -7,8 +7,18 @@ import * as ImagePicker from 'expo-image-picker';
 import { Paths, File as ExpoFile, Directory } from 'expo-file-system';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
+import { ChoiceChips } from '../components/onboarding/fields';
+import {
+  ACTIVITY_LEVELS,
+  GENDERS,
+  GOALS,
+  HEALTH_NOTES,
+  MEMORY_QUESTIONS,
+  answerToMemoryValue,
+  memoryValueToAnswer,
+} from '../constants/profileOptions';
 import { colors, radius, spacing } from '../constants/theme';
-import { getUserProfile, saveUserProfile } from '../services/offlineDatabase';
+import { getUserMemories, getUserProfile, saveUserMemories, saveUserProfile } from '../services/offlineDatabase';
 import { useUserStore } from '../store/useUserStore';
 
 // ─── Persistent Image Helper ──────────────────────────────────────────────────
@@ -32,7 +42,7 @@ async function persistProfileImage(tempUri: string): Promise<string> {
 export function EditProfileScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const updateGoals = useUserStore((s) => s.updateGoals);
+  const setFromProfile = useUserStore((s) => s.setFromProfile);
   const scrollRef = useRef<ScrollView>(null);
 
   const [name, setName] = useState('');
@@ -43,7 +53,10 @@ export function EditProfileScreen() {
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
   const [activityLevel, setActivityLevel] = useState('moderate');
-  const [goal, setGoal] = useState('muscle');
+  const [goal, setGoal] = useState('stay_healthy');
+  // What the AI coach remembers: answer ids per question, plus free-text health notes.
+  const [memoryAnswers, setMemoryAnswers] = useState<Record<string, string[]>>({});
+  const [healthNotes, setHealthNotes] = useState('');
   const [stepGoal, setStepGoal] = useState('');
   const [calorieGoal, setCalorieGoal] = useState('');
   const [proteinGoal, setProteinGoal] = useState('');
@@ -55,16 +68,21 @@ export function EditProfileScreen() {
     let mounted = true;
     const load = async () => {
       try {
-        const profile = await getUserProfile();
+        const [profile, memories] = await Promise.all([getUserProfile(), getUserMemories().catch(() => [])]);
         if (!mounted || !profile) return;
+        const memoryByKey = Object.fromEntries(memories.map((m) => [m.key, m.value]));
+        setMemoryAnswers(
+          Object.fromEntries(MEMORY_QUESTIONS.map((q) => [q.key, memoryValueToAnswer(q, memoryByKey[q.key])])),
+        );
+        setHealthNotes(memoryByKey[HEALTH_NOTES.key] ?? '');
         setName(profile.name || '');
         setAge(profile.age ? String(profile.age) : '');
         setGender(profile.gender || 'male');
         setUnitSystem(profile.unitSystem || 'metric');
         setHeight(profile.height ? String(profile.height) : '');
         setWeight(profile.weight ? String(profile.weight) : '');
-        setActivityLevel(profile.activityLevel || 'moderate');
-        setGoal(profile.goal || 'muscle');
+        setActivityLevel(profile.activityLevel);
+        setGoal(profile.goal);
         setImageUri(profile.imageUri || null);
         setStepGoal(profile.stepGoal ? String(profile.stepGoal) : '');
         setCalorieGoal(profile.calorieGoal ? String(profile.calorieGoal) : '');
@@ -102,7 +120,7 @@ export function EditProfileScreen() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveUserProfile({
+      const profile = {
         name: name.trim(),
         age: Number(age),
         gender,
@@ -117,13 +135,18 @@ export function EditProfileScreen() {
         calorieGoal: Number(calorieGoal) || 0,
         proteinGoal: Number(proteinGoal) || 0,
         sleepGoal: Number(sleepGoal) || 0,
-      });
-      updateGoals({
-        stepGoal: Number(stepGoal) || 0,
-        calorieGoal: Number(calorieGoal) || 0,
-        proteinGoal: Number(proteinGoal) || 0,
-        sleepGoal: Number(sleepGoal) || 0,
-      });
+      };
+      await saveUserProfile(profile);
+      await saveUserMemories([
+        ...MEMORY_QUESTIONS.map((q) => ({
+          key: q.key,
+          label: q.label,
+          value: answerToMemoryValue(q, memoryAnswers[q.key] ?? []),
+        })),
+        { key: HEALTH_NOTES.key, label: HEALTH_NOTES.label, value: healthNotes },
+      ]);
+      // Updates the dashboard greeting, avatar and goals straight away.
+      setFromProfile(profile);
       Alert.alert('Saved', 'Profile updated successfully.');
       navigation.goBack();
     } catch {
@@ -202,16 +225,13 @@ export function EditProfileScreen() {
               style={[styles.input, { flex: 1 }]} outlineStyle={styles.outline} textColor={colors.text}
               right={<TextInput.Affix text="yr" />} dense
             />
-            <View style={{ flex: 2 }}>
-              <SegmentedButtons
-                value={gender} onValueChange={setGender} density="small"
-                buttons={[
-                  { value: 'male', label: 'Male' },
-                  { value: 'female', label: 'Female' },
-                ]}
-              />
-            </View>
           </View>
+          <Text style={styles.label}>Gender</Text>
+          <ChoiceChips
+            options={GENDERS}
+            selected={[gender]}
+            onChange={(ids) => ids[0] && setGender(ids[0])}
+          />
         </View>
 
         {/* Body Metrics */}
@@ -246,22 +266,41 @@ export function EditProfileScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Fitness Goals</Text>
           <Text style={styles.label}>Focus</Text>
-          <SegmentedButtons
-            value={goal} onValueChange={setGoal} density="small"
-            buttons={[
-              { value: 'lose_fat', label: 'Cut' },
-              { value: 'muscle', label: 'Build' },
-              { value: 'maintain', label: 'Maintain' },
-            ]}
-          />
+          <ChoiceChips options={GOALS} selected={[goal]} onChange={(ids) => ids[0] && setGoal(ids[0])} />
           <Text style={styles.label}>Activity Level</Text>
-          <SegmentedButtons
-            value={activityLevel} onValueChange={setActivityLevel} density="small"
-            buttons={[
-              { value: 'sedentary', label: 'Low' },
-              { value: 'moderate', label: 'Med' },
-              { value: 'active', label: 'High' },
-            ]}
+          <ChoiceChips
+            options={ACTIVITY_LEVELS}
+            selected={[activityLevel]}
+            onChange={(ids) => ids[0] && setActivityLevel(ids[0])}
+          />
+        </View>
+
+        {/* What the AI coach remembers */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>About You</Text>
+          <Text style={styles.sectionHint}>Your AI coach uses these to personalise meals, workouts and sleep tips.</Text>
+          {MEMORY_QUESTIONS.map((question) => (
+            <View key={question.key} style={styles.memoryQuestion}>
+              <Text style={styles.label}>{question.label}</Text>
+              <ChoiceChips
+                options={question.options}
+                selected={memoryAnswers[question.key] ?? []}
+                multi={question.multi}
+                onChange={(ids) => setMemoryAnswers((current) => ({ ...current, [question.key]: ids }))}
+              />
+            </View>
+          ))}
+          <TextInput
+            mode="outlined"
+            label="Health notes (optional)"
+            value={healthNotes}
+            onChangeText={setHealthNotes}
+            placeholder="e.g. knee pain, lactose intolerance"
+            multiline
+            maxLength={300}
+            style={styles.input}
+            outlineStyle={styles.outline}
+            textColor={colors.text}
           />
         </View>
 
@@ -389,8 +428,18 @@ const styles = StyleSheet.create({
   label: {
     color: colors.mutedText,
     fontSize: 12,
-    fontFamily: 'Poppins_500Medium',
+    // Poppins_500Medium is not loaded in App.tsx, so it fell back to the system font.
+    fontFamily: 'Poppins_600SemiBold',
     marginTop: spacing.xs,
+  },
+  sectionHint: {
+    color: colors.mutedText,
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: 'Poppins_400Regular',
+  },
+  memoryQuestion: {
+    gap: spacing.sm,
   },
   row: {
     flexDirection: 'row',

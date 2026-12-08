@@ -1,6 +1,8 @@
+import { ACTIVITY_LEVELS, GENDERS, GOALS, labelFor } from '../constants/profileOptions';
 import {
   getLatestDailyMetrics,
   getUserProfile,
+  getUserMemories,
   getMealLogsByDate,
   getSleepLogsByDate,
   getMeditationHistory,
@@ -15,8 +17,9 @@ function formatValue(value: unknown, fallback = 'Not available') {
 }
 
 export async function getAIContextContext() {
-  const [profile, metrics, mealLogs, sleepLogs, meditationStats, meditationLogs] = await Promise.all([
+  const [profile, memories, metrics, mealLogs, sleepLogs, meditationStats, meditationLogs] = await Promise.all([
     getUserProfile(),
+    getUserMemories().catch(() => []),
     getLatestDailyMetrics(),
     getMealLogsByDate().catch(() => []),
     getSleepLogsByDate().catch(() => []),
@@ -28,13 +31,20 @@ export async function getAIContextContext() {
   const profileSection = profile
     ? [
         `Name: ${formatValue(profile.name)}`,
+        `Gender: ${formatValue(labelFor(GENDERS, profile.gender))}`,
         `Age: ${formatValue(profile.age)}`,
         `Height: ${formatValue(profile.height)} cm`,
         `Weight: ${formatValue(profile.weight)} kg`,
-        `Activity level: ${formatValue(profile.activityLevel)}`,
-        `Goal: ${formatValue(profile.goal)}`,
+        `Activity level: ${formatValue(labelFor(ACTIVITY_LEVELS, profile.activityLevel))}`,
+        `Main goal: ${formatValue(labelFor(GOALS, profile.goal))}`,
       ].join('\n')
     : 'No stored user profile yet.';
+
+  // ─── What the user has told Vyana (onboarding / Edit Profile) ──────────────
+  const memorySection =
+    memories.length > 0
+      ? memories.map((m) => `${m.label}: ${m.value}`).join('\n')
+      : 'Nothing shared yet.';
 
   // ─── Goals ─────────────────────────────────────────────────────────────────
   const goalsSection = profile
@@ -61,13 +71,15 @@ export async function getAIContextContext() {
   let proteinSection = 'No meals logged today.';
   if (mealLogs.length > 0) {
     const totalProtein = mealLogs.reduce((sum, m) => sum + (m.protein_grams ?? 0), 0);
+    const caloriesEaten = Math.round(mealLogs.reduce((sum, m) => sum + (m.calories ?? 0), 0));
     const mealList = mealLogs
-      .map((m) => `  - ${m.meal_name}: ${m.protein_grams}g protein`)
+      .map((m) => `  - ${m.meal_type ? `${m.meal_type}: ` : ''}${m.meal_name}: ${m.protein_grams}g protein${m.calories ? `, ${Math.round(m.calories)} kcal` : ''}`)
       .join('\n');
     const goalText = profile?.proteinGoal
-      ? ` (goal: ${profile.proteinGoal}g, ${totalProtein >= profile.proteinGoal ? 'met ✓' : `${profile.proteinGoal - totalProtein}g remaining`})`
+      ? ` (goal: ${profile.proteinGoal}g, ${totalProtein >= profile.proteinGoal ? 'met ✓' : `${Math.round((profile.proteinGoal - totalProtein) * 10) / 10}g remaining`})`
       : '';
-    proteinSection = `Total protein today: ${totalProtein.toFixed(1)}g${goalText}\nMeals logged:\n${mealList}`;
+    const caloriesText = caloriesEaten > 0 ? `\nCalories eaten today (logged food): ${caloriesEaten} kcal` : '';
+    proteinSection = `Total protein today: ${totalProtein.toFixed(1)}g${goalText}${caloriesText}\nMeals logged:\n${mealList}`;
   }
 
   // ─── Today's Sleep Data ────────────────────────────────────────────────────
@@ -106,6 +118,9 @@ export async function getAIContextContext() {
     '## User Profile',
     profileSection,
     '',
+    '## What the User Has Told Vyana',
+    memorySection,
+    '',
     '## Daily Goals',
     goalsSection,
     '',
@@ -122,6 +137,10 @@ export async function getAIContextContext() {
     meditationSection,
     '',
     '## Instructions',
+    '- Address the user by their first name now and then.',
+    '- Respect their diet strictly: never suggest meat or fish to a vegetarian, vegan or Jain user, or eggs unless they eat them.',
+    '- Prefer dishes from their favourite cuisines, and fit workouts to their experience and where they work out.',
+    '- Take their health notes into account (for example, avoid exercises that strain an injury they mentioned).',
     '- Use the protein and sleep data to give personalized recommendations.',
     '- If protein intake is below goal, suggest high-protein meals or snacks.',
     '- If sleep is below goal, suggest sleep improvement tips.',

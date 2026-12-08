@@ -29,21 +29,37 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { ScreenContainer } from '../components/ScreenContainer';
+import { AgentActionList } from '../components/AgentActionList';
 import { ChatInput } from '../components/ChatInput';
 import { MessageBubble } from '../components/MessageBubble';
 import { ThinkingIndicator } from '../components/ThinkingIndicator';
 import { colors, radius, spacing } from '../constants/theme';
+import { agentAvailable, AgentUnavailableError, runAgent, type AgentAction } from '../services/agent/agent';
 import { getAIContextContext } from '../services/aiContext';
 import { createSession, addMessage, getLatestSession, getMessagesBySession } from '../services/chatHistoryService';
-import { sendFitBuddyMessageStream } from '../services/huggingfaceStream';
-import { sendFitBuddyMessage, type FitBuddyChatMessage } from '../services/huggingface';
+import { sendFitBuddyMessageStream } from '../services/aiChatStream';
+import { sendFitBuddyMessage, type FitBuddyChatMessage } from '../services/aiChat';
+import { aiConfigured } from '../services/aiProviders';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import type { RootStackParamList } from '../navigation/types';
 
 const logo = require('../../assets/logo.png');
 
 const welcomeMessage =
-  "Your Personal AI Trainer & Dietitian.\nAsk me anything about meals, calories, workouts, recovery or wellness.";
+  "Your Personal AI Trainer & Dietitian.\nAsk me anything, or tell me what to do: I can schedule, remind, log and track for you.";
+
+/** Examples of what the chat can do, shown before the first message. */
+const TRY_SAYING = [
+  'Remind me to drink water at 4 pm',
+  'Every day at 7 am remind me to meditate',
+  '250 g rice and a katori of dal for lunch',
+  'How did I sleep this week?',
+];
+
+/** A chat message, plus the changes the agent made while answering it. */
+type ChatEntry = FitBuddyChatMessage & { actions?: AgentAction[] };
+
+const RATE_LIMIT_MESSAGE = "Vyana's AI is busy right now (free-tier limit). Please try again in a minute.";
 
 const suggestionCategories = [] as const;
 
@@ -60,7 +76,9 @@ export function AIChatScreen() {
   const loadingIntensity = useSharedValue(0);
 
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<FitBuddyChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatEntry[]>([]);
+  /** Changes made so far while the agent is still answering. */
+  const [liveActions, setLiveActions] = useState<AgentAction[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
@@ -74,7 +92,7 @@ export function AIChatScreen() {
     navigation.setOptions({ headerShown: false });
   }, [navigation]);
 
-  const apiKeyConfigured = Boolean(process.env.EXPO_PUBLIC_HF_API_KEY);
+  const apiKeyConfigured = aiConfigured;
 
   // ─── Restore last session on mount ───────────────────────────────────────────
   useEffect(() => {
@@ -217,59 +235,79 @@ export function AIChatScreen() {
       try { await addMessage(sessionId, 'user', trimmed); } catch { }
     }
 
+    const onToken = (token: string) => {
+      setLoading(false);
+      setStreaming(true);
+      setStreamText((prev) => prev + token);
+    };
+
     try {
       const contextPrompt = await getAIContextContext().catch(() => '');
-
-      // Try streaming first
-      let streamFailed = false;
       let fullReply = '';
+      let actions: AgentAction[] = [];
+      let answered = false;
 
-      await new Promise<void>((resolve, reject) => {
-        sendFitBuddyMessageStream(
-          nextMessages,
-          {
-            onToken: (token) => {
-              if (!streaming) {
-                setLoading(false);
-                setStreaming(true);
-              }
-              setStreamText((prev) => prev + token);
-            },
-            onComplete: (text) => {
-              fullReply = text;
-              resolve();
-            },
-            onError: (err) => {
-              streamFailed = true;
-              reject(err);
-            },
-          },
-          contextPrompt,
-        );
-      }).catch(async (streamErr) => {
-        // Fallback to non-streaming
-        setStreaming(false);
-        setStreamText('');
+      // The agent can act in the app (schedule, remind, log...). Plain chat is
+      // the fallback when there is no Groq key or the agent fails before acting.
+      if (agentAvailable()) {
         try {
-          fullReply = await sendFitBuddyMessage(nextMessages, contextPrompt);
-        } catch (fallbackErr) {
-          throw fallbackErr;
+          const result = await runAgent({
+            messages: nextMessages,
+            contextPrompt,
+            onToken,
+            onAction: (action) => setLiveActions((current) => [...current, action]),
+          });
+          fullReply = result.text || result.actions.map((a) => a.summary).join('\n');
+          actions = result.actions;
+          answered = true;
+        } catch (agentErr) {
+          if (!(agentErr instanceof AgentUnavailableError)) {
+            console.warn('[Chat] Agent failed, using plain chat:', agentErr);
+          }
+          setStreaming(false);
+          setStreamText('');
         }
-      });
+      }
+
+      if (!answered) {
+        await new Promise<void>((resolve, reject) => {
+          sendFitBuddyMessageStream(
+            nextMessages,
+            {
+              onToken,
+              onComplete: (text) => {
+                fullReply = text;
+                resolve();
+              },
+              onError: reject,
+            },
+            contextPrompt,
+          );
+        }).catch(async () => {
+          // Fallback to non-streaming
+          setStreaming(false);
+          setStreamText('');
+          fullReply = await sendFitBuddyMessage(nextMessages, contextPrompt);
+        });
+      }
 
       // Finalize message
-      if (fullReply) {
+      if (fullReply || actions.length > 0) {
         setMessages((current) => [
           ...current,
-          { role: 'assistant', text: fullReply, timestamp: Date.now() },
+          { role: 'assistant', text: fullReply, timestamp: Date.now(), actions },
         ]);
         if (sessionId) {
-          try { await addMessage(sessionId, 'assistant', fullReply); } catch { }
+          // Saved history keeps a plain-text record of what was changed (Undo only lasts for this visit).
+          const record = actions.length ? `\n\n${actions.map((a) => `✓ ${a.summary}`).join('\n')}` : '';
+          try { await addMessage(sessionId, 'assistant', `${fullReply}${record}`.trim()); } catch { }
         }
       }
     } catch (err) {
-      const fallbackText = "Sorry, I'm having trouble responding right now.";
-      const errorText = err instanceof Error ? err.message : fallbackText;
+      const raw = err instanceof Error ? err.message : '';
+      const errorText = /\(429\)|rate limit/i.test(raw)
+        ? RATE_LIMIT_MESSAGE
+        : raw || "Sorry, I'm having trouble responding right now.";
       setError(errorText);
       setMessages((current) => [
         ...current,
@@ -279,8 +317,30 @@ export function AIChatScreen() {
       setLoading(false);
       setStreaming(false);
       setStreamText('');
+      setLiveActions([]);
     }
   }, [input, loading, streaming, messages, currentSessionId]);
+
+  // Reverses one change the agent made, then marks it as undone.
+  const handleUndo = useCallback(
+    async (messageIndex: number, actionId: string) => {
+      const action = messages[messageIndex]?.actions?.find((a) => a.id === actionId);
+      if (!action || action.undone) return;
+      try {
+        await action.undo();
+        setMessages((current) =>
+          current.map((message, index) =>
+            index === messageIndex
+              ? { ...message, actions: message.actions?.map((a) => (a.id === actionId ? { ...a, undone: true } : a)) }
+              : message,
+          ),
+        );
+      } catch {
+        setError('Could not undo that change.');
+      }
+    },
+    [messages],
+  );
 
   const clearChat = () => {
     setMessages([]);
@@ -385,7 +445,7 @@ export function AIChatScreen() {
           <View style={styles.keyNotice}>
             <MaterialCommunityIcons name="key-variant" size={20} color={colors.warning} />
             <Text style={styles.keyNoticeText}>
-              Add EXPO_PUBLIC_HF_API_KEY to your .env file and restart Expo to enable AI chat.
+              Add EXPO_PUBLIC_GROQ_API_KEY to your .env file and restart Expo to enable AI chat.
             </Text>
           </View>
         )}
@@ -415,13 +475,22 @@ export function AIChatScreen() {
                 )}
 
                 {messages.map((message, index) => (
-                  <MessageBubble
-                    key={`${message.timestamp}-${index}`}
-                    role={message.role}
-                    text={message.text}
-                    timestamp={message.timestamp}
-                    index={index}
-                  />
+                  <View key={`${message.timestamp}-${index}`} style={styles.messageGroup}>
+                    {message.text ? (
+                      <MessageBubble
+                        role={message.role}
+                        text={message.text}
+                        timestamp={message.timestamp}
+                        index={index}
+                      />
+                    ) : null}
+                    {message.actions?.length ? (
+                      <AgentActionList
+                        actions={message.actions}
+                        onUndo={(actionId) => void handleUndo(index, actionId)}
+                      />
+                    ) : null}
+                  </View>
                 ))}
 
                 {/* Streaming in-progress message */}
@@ -434,6 +503,9 @@ export function AIChatScreen() {
                     isStreaming
                   />
                 )}
+
+                {/* Changes made so far while the agent is still answering */}
+                <AgentActionList actions={liveActions} />
 
                 {/* Thinking animation */}
                 {loading && !streaming && <ThinkingIndicator />}
@@ -500,6 +572,22 @@ function WelcomeState({ onSelectPrompt }: { onSelectPrompt: (text: string) => vo
         </Animated.View>
         <Text style={styles.heroTitle}>What can I help with?</Text>
         <Text style={styles.heroSubtitle}>{welcomeMessage}</Text>
+      </View>
+
+      <View style={styles.trySaying}>
+        <Text style={styles.trySayingLabel}>Try saying</Text>
+        {TRY_SAYING.map((example) => (
+          <Pressable
+            key={example}
+            onPress={() => onSelectPrompt(example)}
+            style={styles.trySayingChip}
+            accessibilityRole="button"
+            accessibilityHint="Puts this in the message box"
+          >
+            <MaterialCommunityIcons name="lightning-bolt-outline" size={15} color={colors.primary} />
+            <Text style={styles.trySayingText}>{example}</Text>
+          </Pressable>
+        ))}
       </View>
     </Animated.View>
   );
@@ -712,6 +800,39 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'center',
     maxWidth: 300,
+  },
+  messageGroup: {
+    gap: 6,
+  },
+  trySaying: {
+    marginTop: spacing.xl,
+    gap: 8,
+    alignSelf: 'stretch',
+    paddingHorizontal: spacing.md,
+  },
+  trySayingLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 2,
+  },
+  trySayingChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(6,182,212,0.22)',
+    backgroundColor: 'rgba(6,182,212,0.06)',
+  },
+  trySayingText: {
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 13.5,
   },
 
   // Suggestions

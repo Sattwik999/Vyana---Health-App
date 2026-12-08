@@ -228,6 +228,10 @@
 
 import * as SQLite from 'expo-sqlite';
 
+import { normalizeActivity, normalizeGoal } from '../constants/profileOptions';
+import type { RepeatRule, RoutinePeriod, RoutineTask } from '../types/models';
+import { toLocalDateKey } from '../utils/date';
+
 export type UserProfileRow = {
   id: number;
   name: string;
@@ -298,7 +302,7 @@ function toBoolean(value: number | null | undefined) {
 }
 
 function getTodayDateKey(date = new Date()) {
-  return date.toISOString().slice(0, 10);
+  return toLocalDateKey(date);
 }
 
 function mapDailyMetricsRow(row: DailyMetricsRow | null | undefined): DailyMetrics | null {
@@ -369,6 +373,27 @@ export async function initializeDatabase() {
       date TEXT NOT NULL,
       completed_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS RoutineTask (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'morning',
+      completed INTEGER NOT NULL DEFAULT 0,
+      time TEXT NOT NULL DEFAULT '',
+      recurring_daily INTEGER NOT NULL DEFAULT 0,
+      date TEXT NOT NULL,
+      notes TEXT,
+      notification_id TEXT,
+      reminder_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS UserMemory (
+      key TEXT PRIMARY KEY NOT NULL,
+      label TEXT NOT NULL,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Migration: add goal columns for users upgrading from older schema
@@ -378,6 +403,34 @@ export async function initializeDatabase() {
       await database.runAsync(
         `ALTER TABLE UserProfile ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`
       );
+    } catch {
+      // Column already exists — safe to ignore
+    }
+  }
+
+  // Migration: repeating tasks and reminders (tasks saved before these existed keep working).
+  const routineColumns = ['repeat TEXT', 'completed_dates TEXT', 'remind INTEGER NOT NULL DEFAULT 0'];
+  for (const column of routineColumns) {
+    try {
+      await database.runAsync(`ALTER TABLE RoutineTask ADD COLUMN ${column}`);
+    } catch {
+      // Column already exists — safe to ignore
+    }
+  }
+
+  // Migration: full nutrition for meals logged from chat (older entries hold name + protein only).
+  const mealColumns = [
+    'grams REAL',
+    'calories REAL',
+    'carbs_grams REAL',
+    'fat_grams REAL',
+    'fibre_grams REAL',
+    'meal_type TEXT',
+    'source TEXT',
+  ];
+  for (const column of mealColumns) {
+    try {
+      await database.runAsync(`ALTER TABLE MealLog ADD COLUMN ${column}`);
     } catch {
       // Column already exists — safe to ignore
     }
@@ -411,8 +464,8 @@ export async function getUserProfile() {
     unitSystem: profile.unitSystem,
     height: profile.height,
     weight: profile.weight,
-    activityLevel: profile.activityLevel,
-    goal: profile.goal,
+    activityLevel: normalizeActivity(profile.activityLevel),
+    goal: normalizeGoal(profile.goal),
     imageUri: profile.imageUri,
     stepGoal: profile.stepGoal ?? 0,
     calorieGoal: profile.calorieGoal ?? 0,
@@ -463,6 +516,23 @@ export async function saveUserProfile(input: UserProfileInput) {
       input.sleepGoal ?? 0,
       input.isProfileComplete === false ? 0 : 1
     ],
+  );
+}
+
+export type GoalPatch = Partial<Record<'stepGoal' | 'calorieGoal' | 'proteinGoal' | 'sleepGoal', number>>;
+
+const GOAL_COLUMNS = ['stepGoal', 'calorieGoal', 'proteinGoal', 'sleepGoal'] as const;
+
+/** Saves only the daily goals given, leaving the rest of the profile as it is. */
+export async function saveUserGoals(goals: GoalPatch): Promise<void> {
+  const columns = GOAL_COLUMNS.filter((column) => Number.isFinite(goals[column]));
+  if (columns.length === 0) return;
+
+  const database = await initializeDatabase();
+  // Column names come from the fixed list above; values are bound parameters.
+  await database.runAsync(
+    `UPDATE UserProfile SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = 1`,
+    columns.map((column) => goals[column] as number),
   );
 }
 
@@ -553,26 +623,64 @@ export async function getWeeklyMetrics() {
 
 // --- MealLog ---
 
+export type MealType = 'breakfast' | 'lunch' | 'snack' | 'dinner';
+
 export type MealLogEntry = {
   id: number;
   meal_name: string;
   protein_grams: number;
   logged_at: string;
   date: string;
+  /** The rest is only set for meals logged from chat. */
+  grams?: number | null;
+  calories?: number | null;
+  carbs_grams?: number | null;
+  fat_grams?: number | null;
+  fibre_grams?: number | null;
+  meal_type?: MealType | null;
+  /** 'table' (USDA food table), 'estimate' (AI estimate) or null (typed in by hand). */
+  source?: string | null;
 };
 
+export type MealDetails = {
+  grams?: number | null;
+  calories?: number;
+  carbsGrams?: number;
+  fatGrams?: number;
+  fibreGrams?: number;
+  mealType?: MealType;
+  source?: 'table' | 'estimate';
+};
+
+/** Returns the new entry's id (so it can be undone). */
 export async function insertMealLog(
   mealName: string,
   proteinGrams: number,
-  date?: string
-): Promise<void> {
+  date?: string,
+  details: MealDetails = {},
+): Promise<number> {
   const db = await getDatabase();
   const dateKey = date ?? getTodayDateKey();
   const loggedAt = new Date().toISOString();
-  await db.runAsync(
-    `INSERT INTO MealLog (meal_name, protein_grams, logged_at, date) VALUES (?, ?, ?, ?)`,
-    [mealName, proteinGrams, loggedAt, dateKey]
+  const result = await db.runAsync(
+    `INSERT INTO MealLog
+       (meal_name, protein_grams, logged_at, date, grams, calories, carbs_grams, fat_grams, fibre_grams, meal_type, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      mealName,
+      proteinGrams,
+      loggedAt,
+      dateKey,
+      details.grams ?? null,
+      details.calories ?? null,
+      details.carbsGrams ?? null,
+      details.fatGrams ?? null,
+      details.fibreGrams ?? null,
+      details.mealType ?? null,
+      details.source ?? null,
+    ],
   );
+  return result.lastInsertRowId;
 }
 
 export async function getMealLogsByDate(date?: string): Promise<MealLogEntry[]> {
@@ -598,17 +706,19 @@ export type SleepLogEntry = {
   logged_at: string;
 };
 
+/** Returns the new entry's id (so it can be undone). */
 export async function insertSleepLog(
   sleepHours: number,
   date?: string
-): Promise<void> {
+): Promise<number> {
   const db = await getDatabase();
   const dateKey = date ?? getTodayDateKey();
   const loggedAt = new Date().toISOString();
-  await db.runAsync(
+  const result = await db.runAsync(
     `INSERT INTO SleepLog (sleep_hours, logged_at, date) VALUES (?, ?, ?)`,
     [sleepHours, loggedAt, dateKey]
   );
+  return result.lastInsertRowId;
 }
 
 export async function getSleepLogsByDate(date?: string): Promise<SleepLogEntry[]> {
@@ -740,4 +850,139 @@ export async function getMeditationStats(days: number = 7): Promise<{
 export async function deleteMeditationLog(id: number): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(`DELETE FROM MeditationLog WHERE id = ?`, [id]);
+}
+
+// --- RoutineTask ---
+
+type RoutineTaskRow = {
+  id: string;
+  title: string;
+  category: string;
+  completed: number;
+  time: string;
+  recurring_daily: number;
+  date: string;
+  notes: string | null;
+  /** JSON array of ids; older rows hold a single id. */
+  notification_id: string | null;
+  reminder_at: string | null;
+  repeat: string | null;
+  /** JSON array of YYYY-MM-DD. */
+  completed_dates: string | null;
+  remind: number | null;
+};
+
+function parseJsonArray(value: string | null): string[] | undefined {
+  if (!value) return undefined;
+  if (!value.startsWith('[')) return [value];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(String) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const REPEAT_RULES: RepeatRule[] = ['daily', 'weekdays', 'weekly', 'monthly'];
+
+function mapRoutineTaskRow(row: RoutineTaskRow): RoutineTask {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category as RoutinePeriod,
+    completed: toBoolean(row.completed),
+    time: row.time,
+    recurringDaily: toBoolean(row.recurring_daily),
+    date: row.date,
+    notes: row.notes ?? undefined,
+    repeat: REPEAT_RULES.includes(row.repeat as RepeatRule) ? (row.repeat as RepeatRule) : undefined,
+    completedDates: parseJsonArray(row.completed_dates),
+    remind: row.remind === 1,
+    notificationIds: parseJsonArray(row.notification_id),
+    reminderAt: row.reminder_at ?? undefined,
+  };
+}
+
+export async function getRoutineTasks(): Promise<RoutineTask[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<RoutineTaskRow>(`SELECT * FROM RoutineTask ORDER BY created_at ASC`);
+  return rows.map(mapRoutineTaskRow);
+}
+
+/** Inserts the task, or updates it if it already exists (keeping its created_at). */
+export async function upsertRoutineTask(task: RoutineTask): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO RoutineTask
+       (id, title, category, completed, time, recurring_daily, date, notes, notification_id, reminder_at,
+        repeat, completed_dates, remind, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title,
+       category = excluded.category,
+       completed = excluded.completed,
+       time = excluded.time,
+       recurring_daily = excluded.recurring_daily,
+       date = excluded.date,
+       notes = excluded.notes,
+       notification_id = excluded.notification_id,
+       reminder_at = excluded.reminder_at,
+       repeat = excluded.repeat,
+       completed_dates = excluded.completed_dates,
+       remind = excluded.remind`,
+    [
+      task.id,
+      task.title,
+      task.category,
+      task.completed ? 1 : 0,
+      task.time,
+      task.recurringDaily ? 1 : 0,
+      task.date,
+      task.notes ?? null,
+      task.notificationIds?.length ? JSON.stringify(task.notificationIds) : null,
+      task.reminderAt ?? null,
+      task.repeat ?? null,
+      task.completedDates?.length ? JSON.stringify(task.completedDates) : null,
+      task.remind ? 1 : 0,
+      new Date().toISOString(),
+    ],
+  );
+}
+
+export async function deleteRoutineTask(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM RoutineTask WHERE id = ?`, [id]);
+}
+
+// --- UserMemory ---
+// Facts the user has told Vyana (diet, schedule, health notes...). The AI coach
+// reads these as context; onboarding and Edit Profile write them.
+
+export type UserMemoryEntry = {
+  key: string;
+  label: string;
+  value: string;
+};
+
+export async function getUserMemories(): Promise<UserMemoryEntry[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<UserMemoryEntry>(`SELECT key, label, value FROM UserMemory ORDER BY rowid ASC`);
+}
+
+/** Saves each entry; an empty value removes that memory. */
+export async function saveUserMemories(entries: UserMemoryEntry[]): Promise<void> {
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  for (const entry of entries) {
+    const value = entry.value.trim();
+    if (!value) {
+      await db.runAsync(`DELETE FROM UserMemory WHERE key = ?`, [entry.key]);
+      continue;
+    }
+    await db.runAsync(
+      `INSERT INTO UserMemory (key, label, value, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET label = excluded.label, value = excluded.value, updated_at = excluded.updated_at`,
+      [entry.key, entry.label, value, now],
+    );
+  }
 }

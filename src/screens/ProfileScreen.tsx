@@ -6,6 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { ScreenContainer } from '../components/ScreenContainer';
+import { ACTIVITY_LEVELS, GOALS, labelFor } from '../constants/profileOptions';
 import { colors, radius, spacing } from '../constants/theme';
 import { getUserProfile, getProteinHistory, type DailyProteinSummary } from '../services/offlineDatabase';
 import { useUserStore } from '../store/useUserStore';
@@ -51,8 +52,8 @@ export function ProfileScreen() {
   const unitSystem = profile?.unitSystem || 'metric';
   const heightUnit = unitSystem === 'metric' ? 'cm' : 'in';
   const weightUnit = unitSystem === 'metric' ? 'kg' : 'lbs';
-  const goalLabel = profile?.goal === 'lose_fat' ? 'Cut Fat' : profile?.goal === 'muscle' ? 'Build Muscle' : 'Maintain';
-  const activityLabel = profile?.activityLevel === 'sedentary' ? 'Low' : profile?.activityLevel === 'active' ? 'High' : 'Moderate';
+  const goalLabel = labelFor(GOALS, profile?.goal) || 'Stay healthy';
+  const activityLabel = labelFor(ACTIVITY_LEVELS, profile?.activityLevel) || 'Moderately active';
 
   // BMI
   const bmi = (() => {

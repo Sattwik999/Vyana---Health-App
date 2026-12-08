@@ -21,6 +21,7 @@ import { TabNavigator } from './TabNavigator';
 import type { RootStackParamList } from './types';
 import { getUserProfile, initializeDatabase } from '../services/offlineDatabase';
 import { initChatTables } from '../services/chatHistoryService';
+import { useRoutineStore } from '../store/useRoutineStore';
 import { useUserStore } from '../store/useUserStore';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -29,7 +30,7 @@ export function AppNavigator() {
   const [showSplash, setShowSplash] = useState(true);
   const [ready, setReady] = useState(false);
   const [profileComplete, setProfileComplete] = useState(false);
-  const updateGoals = useUserStore((s) => s.updateGoals);
+  const setFromProfile = useUserStore((s) => s.setFromProfile);
 
   useEffect(() => {
     let mounted = true;
@@ -37,6 +38,8 @@ export function AppNavigator() {
     const bootstrap = async () => {
       await initializeDatabase();
       await initChatTables();
+      // Load saved routine tasks before any screen shows them.
+      await useRoutineStore.getState().loadTasks();
       const profile = await getUserProfile();
 
       if (!mounted) {
@@ -44,13 +47,8 @@ export function AppNavigator() {
       }
 
       if (profile?.isProfileComplete) {
-        // Load persisted goals into Zustand
-        updateGoals({
-          stepGoal: profile.stepGoal ?? 0,
-          calorieGoal: profile.calorieGoal ?? 0,
-          proteinGoal: profile.proteinGoal ?? 0,
-          sleepGoal: profile.sleepGoal ?? 0,
-        });
+        // Load the saved name, photo and goals into Zustand for every screen.
+        setFromProfile(profile);
       }
 
       setProfileComplete(Boolean(profile?.isProfileComplete));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   startStepTracker,
@@ -15,6 +15,7 @@ import {
   type StepRecord,
   type HealthConnectStatus,
 } from '../services/healthConnect';
+import { toLocalDateKey } from '../utils/date';
 
 export type UseStepTrackerResult = {
   /** Current step count for today */
@@ -140,13 +141,24 @@ export function useStepTracker(historyDays: number = 7): UseStepTrackerResult {
     await loadHistory();
   }, [loadHistory]);
 
+  // History is read less often than today's count, so keep today's bar in step
+  // with the live number.
+  const todayKey = toLocalDateKey();
+  const mergedHistory = useMemo(
+    () =>
+      stepHistory.map((record) =>
+        record.date === todayKey ? { ...record, steps: Math.max(record.steps, state.steps) } : record,
+      ),
+    [stepHistory, state.steps, todayKey],
+  );
+
   return {
     steps: state.steps,
     calories: state.calories,
     distanceKm: state.distanceKm,
     source: state.source,
     lastUpdated: state.lastUpdated,
-    stepHistory,
+    stepHistory: mergedHistory,
     historyLoading,
     connected: state.connected,
     healthConnectStatus: state.healthConnectStatus,

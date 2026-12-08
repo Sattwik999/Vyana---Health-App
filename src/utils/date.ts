@@ -1,3 +1,10 @@
+/**
+ * The calendar day on this phone as YYYY-MM-DD. Use this for every daily record:
+ * `toISOString()` gives the UTC day, which in India is still "yesterday" until 5:30 AM.
+ */
+export const toLocalDateKey = (date: Date = new Date()): string =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
 export const formatCompactDate = (date: Date): string =>
   new Intl.DateTimeFormat('en-US', {
     weekday: 'short',
