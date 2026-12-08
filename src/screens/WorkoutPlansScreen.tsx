@@ -13,6 +13,7 @@ import { Text } from 'react-native-paper';
 
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
+import { planCoverImage } from '../data/planCovers';
 import type { WorkoutPlan } from '../data/workoutPlans';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
@@ -32,7 +33,7 @@ export function WorkoutPlansScreen() {
       style={styles.planCard}
       onPress={() => navigation.navigate('WorkoutPlanDetail', { planId: item.id })}
     >
-      <Image source={{ uri: item.imageUrl }} style={styles.planImage} />
+      <Image source={planCoverImage(item.cover)} style={styles.planImage} />
       <View style={styles.planOverlay}>
         <View style={styles.planBadgeRow}>
           <View style={styles.badge}>

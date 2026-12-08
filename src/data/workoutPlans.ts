@@ -1,4 +1,5 @@
 import type { ExerciseTemplate } from '../utils/exerciseCatalog';
+import type { PlanCover } from './planCovers';
 
 export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 export type PlanCategory = 'Strength' | 'Hypertrophy' | 'Endurance' | 'Fat Loss' | 'Flexibility' | 'Powerlifting';
@@ -12,7 +13,6 @@ export type ExerciseInPlan = {
   notes?: string;
   muscleGroup: string;
   equipment: string;
-  imageUrl: string;
   instructions: string[];
 };
 
@@ -32,41 +32,11 @@ export type WorkoutPlan = {
   durationWeeks: number;
   daysPerWeek: number;
   days: WorkoutDay[];
-  imageUrl: string;
+  /** Cover photo, bundled in the app. */
+  cover: PlanCover;
   source: string;
   isCustom: boolean;
   createdAt: string;
-};
-
-// Reference images from Unsplash (free to use)
-const exerciseImages = {
-  benchPress: 'https://images.unsplash.com/photo-1534368959876-26bf04f2c947?w=400',
-  squat: 'https://images.unsplash.com/photo-1566241142559-40e1dab266c6?w=400',
-  deadlift: 'https://images.unsplash.com/photo-1603287681836-b174ce5074c2?w=400',
-  overheadPress: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=400',
-  pullUp: 'https://images.unsplash.com/photo-1598971639058-999315a4e5c4?w=400',
-  dumbbellCurl: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?w=400',
-  latPulldown: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
-  legPress: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=400',
-  plank: 'https://images.unsplash.com/photo-1566241142559-40e1dab266c6?w=400',
-  cableCrossover: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=400',
-  tricepPushdown: 'https://images.unsplash.com/photo-1590556409324-aa1d726e5c3c?w=400',
-  barbellRow: 'https://images.unsplash.com/photo-1603287681836-b174ce5074c2?w=400',
-  lunges: 'https://images.unsplash.com/photo-1434608519344-49d77a699e1d?w=400',
-  facePull: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=400',
-  hipThrust: 'https://images.unsplash.com/photo-1434608519344-49d77a699e1d?w=400',
-  calfRaise: 'https://images.unsplash.com/photo-1434608519344-49d77a699e1d?w=400',
-  generic: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
-};
-
-// Plan cover images
-const planImages = {
-  ppl: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600',
-  upperLower: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?w=600',
-  fullBody: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=600',
-  strength: 'https://images.unsplash.com/photo-1603287681836-b174ce5074c2?w=600',
-  beginner: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=600',
-  fatLoss: 'https://images.unsplash.com/photo-1434608519344-49d77a699e1d?w=600',
 };
 
 /**
@@ -83,7 +53,7 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
     difficulty: 'Intermediate',
     durationWeeks: 8,
     daysPerWeek: 6,
-    imageUrl: planImages.ppl,
+    cover: 'ppl',
     source: 'Based on Renaissance Periodization principles',
     isCustom: false,
     createdAt: '2024-01-01',
@@ -101,7 +71,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 180,
             muscleGroup: 'Chest',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.benchPress,
             instructions: [
               'Lie flat on the bench with feet firmly on the floor',
               'Grip the bar slightly wider than shoulder width',
@@ -118,7 +87,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Upper Chest',
             equipment: 'Dumbbells',
-            imageUrl: exerciseImages.benchPress,
             instructions: [
               'Set the bench to 30-45 degree incline',
               'Press dumbbells up from shoulder level',
@@ -134,7 +102,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Chest',
             equipment: 'Cable',
-            imageUrl: exerciseImages.cableCrossover,
             instructions: [
               'Set cables at high position, step forward slightly',
               'Bring handles together in front of chest in an arc motion',
@@ -150,7 +117,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Shoulders',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.overheadPress,
             instructions: [
               'Stand with feet shoulder-width apart, bar at collarbone',
               'Press the bar overhead in a slight arc around the face',
@@ -167,7 +133,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Side Delts',
             equipment: 'Dumbbells',
-            imageUrl: exerciseImages.generic,
             instructions: [
               'Stand with dumbbells at your sides',
               'Raise arms to the side until parallel with the floor',
@@ -183,7 +148,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Triceps',
             equipment: 'Cable',
-            imageUrl: exerciseImages.tricepPushdown,
             instructions: [
               'Stand facing cable machine with rope or bar attachment',
               'Keep elbows pinned to your sides',
@@ -199,7 +163,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Triceps',
             equipment: 'Cable',
-            imageUrl: exerciseImages.tricepPushdown,
             instructions: [
               'Face away from cable machine, rope overhead',
               'Extend arms forward and up, keeping elbows stable',
@@ -222,7 +185,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 240,
             muscleGroup: 'Posterior Chain',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.deadlift,
             instructions: [
               'Stand with feet hip-width apart, bar over midfoot',
               'Hinge at hips, grip bar just outside knees',
@@ -239,7 +201,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Lats',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.pullUp,
             instructions: [
               'Hang from bar with overhand grip, slightly wider than shoulders',
               'Pull yourself up until chin clears the bar',
@@ -255,7 +216,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Mid Back',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.barbellRow,
             instructions: [
               'Hinge forward at about 45 degrees',
               'Pull the bar to your lower chest/upper abdomen',
@@ -271,7 +231,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Mid Back',
             equipment: 'Cable',
-            imageUrl: exerciseImages.latPulldown,
             instructions: [
               'Sit upright with feet on the platform',
               'Pull handle to lower chest, squeezing back muscles',
@@ -287,7 +246,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Rear Delts',
             equipment: 'Cable',
-            imageUrl: exerciseImages.facePull,
             instructions: [
               'Set cable at upper chest height with rope',
               'Pull toward your face, separating the rope ends',
@@ -303,7 +261,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Biceps',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.dumbbellCurl,
             instructions: [
               'Stand with barbell, arms fully extended',
               'Curl the weight up keeping elbows pinned to sides',
@@ -319,7 +276,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Biceps & Forearms',
             equipment: 'Dumbbells',
-            imageUrl: exerciseImages.dumbbellCurl,
             instructions: [
               'Hold dumbbells with neutral (hammer) grip',
               'Curl up keeping palms facing each other',
@@ -342,7 +298,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 240,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.squat,
             instructions: [
               'Bar on upper traps, feet shoulder-width apart',
               'Brace core, break at hips and knees simultaneously',
@@ -359,7 +314,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Hamstrings',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.deadlift,
             instructions: [
               'Hold barbell at hip level with slight knee bend',
               'Hinge at hips, pushing them back',
@@ -376,7 +330,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Quads',
             equipment: 'Machine',
-            imageUrl: exerciseImages.legPress,
             instructions: [
               'Sit in the machine with back flat against pad',
               'Place feet shoulder-width on the platform',
@@ -393,7 +346,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Dumbbells',
-            imageUrl: exerciseImages.lunges,
             instructions: [
               'Place rear foot on a bench behind you',
               'Lower your back knee toward the ground',
@@ -410,7 +362,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Hamstrings',
             equipment: 'Machine',
-            imageUrl: exerciseImages.legPress,
             instructions: [
               'Lie face down on the leg curl machine',
               'Curl your heels toward your glutes',
@@ -426,7 +377,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Glutes',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.hipThrust,
             instructions: [
               'Sit on the ground with upper back against a bench',
               'Roll barbell over hips with pad for comfort',
@@ -443,7 +393,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Calves',
             equipment: 'Machine',
-            imageUrl: exerciseImages.calfRaise,
             instructions: [
               'Stand on the edge of a step or calf raise machine',
               'Rise up on your toes as high as possible',
@@ -463,7 +412,7 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
     difficulty: 'Intermediate',
     durationWeeks: 12,
     daysPerWeek: 4,
-    imageUrl: planImages.upperLower,
+    cover: 'upperLower',
     source: 'Based on Starting Strength & NSCA principles',
     isCustom: false,
     createdAt: '2024-01-01',
@@ -481,7 +430,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 240,
             muscleGroup: 'Chest',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.benchPress,
             instructions: [
               'Lie flat, grip bar slightly wider than shoulders',
               'Unrack, lower to mid-chest with control',
@@ -497,7 +445,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 180,
             muscleGroup: 'Back',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.barbellRow,
             instructions: [
               'Hinge at 45 degrees, neutral spine',
               'Pull bar to lower chest',
@@ -513,7 +460,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Shoulders',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.overheadPress,
             instructions: [
               'Stand with bar at collarbone height',
               'Press overhead in slight arc',
@@ -529,7 +475,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Lats',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.pullUp,
             instructions: [
               'Overhand grip slightly wider than shoulders',
               'Pull until chin clears bar',
@@ -545,7 +490,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Biceps',
             equipment: 'Dumbbells',
-            imageUrl: exerciseImages.dumbbellCurl,
             instructions: [
               'Stand with dumbbells at sides',
               'Curl up with supinated grip',
@@ -561,7 +505,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Triceps',
             equipment: 'Cable',
-            imageUrl: exerciseImages.tricepPushdown,
             instructions: [
               'Stand facing cable with bar/rope attachment',
               'Keep elbows pinned to sides',
@@ -584,7 +527,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 240,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.squat,
             instructions: [
               'Bar on upper traps, feet shoulder-width',
               'Brace core, descend to parallel or below',
@@ -600,7 +542,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Hamstrings',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.deadlift,
             instructions: [
               'Hold bar at hips, slight knee bend',
               'Hinge at hips, push them back',
@@ -616,7 +557,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Quads',
             equipment: 'Machine',
-            imageUrl: exerciseImages.legPress,
             instructions: [
               'Feet shoulder-width on platform',
               'Lower until 90 degrees at knee',
@@ -632,7 +572,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 90,
             muscleGroup: 'Hamstrings',
             equipment: 'Machine',
-            imageUrl: exerciseImages.legPress,
             instructions: [
               'Lie face down, pad above ankles',
               'Curl heels toward glutes',
@@ -648,7 +587,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 60,
             muscleGroup: 'Calves',
             equipment: 'Machine',
-            imageUrl: exerciseImages.calfRaise,
             instructions: [
               'Rise on toes as high as possible',
               'Hold top for 1-2 seconds',
@@ -668,7 +606,7 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
     difficulty: 'Beginner',
     durationWeeks: 8,
     daysPerWeek: 3,
-    imageUrl: planImages.beginner,
+    cover: 'beginner',
     source: 'Based on Starting Strength methodology',
     isCustom: false,
     createdAt: '2024-01-01',
@@ -686,7 +624,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 180,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.squat,
             instructions: [
               'Start with just the bar to learn the movement',
               'Feet shoulder-width, toes slightly out',
@@ -703,7 +640,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 180,
             muscleGroup: 'Chest',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.benchPress,
             instructions: [
               'Lie flat, feet on floor, eyes under bar',
               'Grip slightly wider than shoulders',
@@ -720,7 +656,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Back',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.barbellRow,
             instructions: [
               'Hinge at hips to about 45 degrees',
               'Pull bar to lower chest',
@@ -743,7 +678,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 240,
             muscleGroup: 'Posterior Chain',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.deadlift,
             instructions: [
               'Bar over midfoot, feet hip-width apart',
               'Hinge and grip bar outside knees',
@@ -760,7 +694,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 150,
             muscleGroup: 'Shoulders',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.overheadPress,
             instructions: [
               'Bar at collarbone, grip just outside shoulders',
               'Press bar overhead in a slight arc',
@@ -776,7 +709,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 120,
             muscleGroup: 'Lats',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.pullUp,
             instructions: [
               'Use assisted pull-up or lat pulldown if needed',
               'Overhand grip, pull chin over bar',
@@ -796,7 +728,7 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
     difficulty: 'Intermediate',
     durationWeeks: 6,
     daysPerWeek: 4,
-    imageUrl: planImages.fatLoss,
+    cover: 'fatLoss',
     source: 'Based on HIIT research & NSCA guidelines',
     isCustom: false,
     createdAt: '2024-01-01',
@@ -814,7 +746,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Chest',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.benchPress,
             instructions: [
               'Hands slightly wider than shoulders',
               'Body forms a straight line from head to heels',
@@ -830,7 +761,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Back',
             equipment: 'Dumbbell',
-            imageUrl: exerciseImages.barbellRow,
             instructions: [
               'One hand and knee on bench for support',
               'Row dumbbell to hip, squeeze back',
@@ -846,7 +776,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Shoulders',
             equipment: 'Dumbbells',
-            imageUrl: exerciseImages.overheadPress,
             instructions: [
               'Seated or standing with dumbbells at shoulder height',
               'Press overhead until arms are extended',
@@ -862,7 +791,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Core & Cardio',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.plank,
             instructions: [
               'Start in push-up position',
               'Drive knees to chest alternately',
@@ -885,7 +813,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Dumbbell',
-            imageUrl: exerciseImages.squat,
             instructions: [
               'Hold dumbbell at chest level',
               'Squat down keeping torso upright',
@@ -901,7 +828,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Legs',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.lunges,
             instructions: [
               'Take a large step forward',
               'Lower back knee toward ground',
@@ -917,7 +843,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 30,
             muscleGroup: 'Glutes',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.hipThrust,
             instructions: [
               'Lie on back, feet flat, knees bent',
               'Drive hips up squeezing glutes',
@@ -933,7 +858,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 45,
             muscleGroup: 'Full Body & Cardio',
             equipment: 'Bodyweight',
-            imageUrl: exerciseImages.generic,
             instructions: [
               'Drop to the ground into a push-up',
               'Perform a push-up',
@@ -953,7 +877,7 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
     difficulty: 'Beginner',
     durationWeeks: 12,
     daysPerWeek: 3,
-    imageUrl: planImages.strength,
+    cover: 'strength',
     source: 'Based on Reg Park & Bill Starr 5x5 methodology',
     isCustom: false,
     createdAt: '2024-01-01',
@@ -971,7 +895,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 300,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.squat,
             instructions: [
               'Perform every workout day',
               'Add 2.5kg each successful session',
@@ -987,7 +910,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 300,
             muscleGroup: 'Chest',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.benchPress,
             instructions: [
               'Add 2.5kg each successful session',
               'Touch chest on every rep',
@@ -1003,7 +925,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 180,
             muscleGroup: 'Back',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.barbellRow,
             instructions: [
               'Start from the floor each rep',
               'Pull to lower chest',
@@ -1026,7 +947,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 300,
             muscleGroup: 'Quads & Glutes',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.squat,
             instructions: [
               'Same weight as your last squat session',
               'Full depth every rep',
@@ -1042,7 +962,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 300,
             muscleGroup: 'Shoulders',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.overheadPress,
             instructions: [
               'Start at collarbone, press overhead',
               'Lock out completely at top',
@@ -1058,7 +977,6 @@ export const curatedWorkoutPlans: WorkoutPlan[] = [
             restSeconds: 300,
             muscleGroup: 'Posterior Chain',
             equipment: 'Barbell',
-            imageUrl: exerciseImages.deadlift,
             instructions: [
               'Only 1 working set of 5 (plus warm-up sets)',
               'Add 5kg each successful session',

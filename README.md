@@ -36,7 +36,7 @@ The app is designed with an **Indian-first** approach — the AI assistant under
 | 🤖 **AI Health Assistant** | Context-aware chatbot powered by gpt-oss (via Groq) that reads your local data to give personalized advice, with Whisper voice input. It can also act: schedule tasks and repeating reminders, tick things off, log food and sleep, change goals and remember facts, each with Undo |
 | 🧘 **Guided Meditation** | Timed breathing sessions (4-4-6 cycle), ambient OM audio, animated pulsing orb, post-session mood logging |
 | 🧘‍♀️ **Yoga Room** | Age/weight-based yoga plan generator with pose-by-pose timer, 3 focus modes (flexibility/strength/relaxation) |
-| 💪 **Gym & Workouts** | Exercise catalog, custom workout plan creation, saved workout routines, pre-built plans |
+| 💪 **Gym & Workouts** | Exercise catalog with drawings of each movement, custom workout plan creation, saved workout routines, pre-built plans; all images are bundled, so the Gym works offline |
 | 🍽️ **Nutrition Tracking** | Say what you ate in chat ("250 g rice and 2 rotis"): calories, protein, carbs and fat are worked out on the phone from a 105-food table with Indian names and portions; dishes not in the table are logged as AI estimates |
 | 😴 **Sleep Tracking** | Manual sleep logging with daily totals and goal tracking |
 | ✅ **Daily Routines** | Task management with morning/afternoon/evening categories, drag-and-drop reordering |
@@ -226,6 +226,9 @@ The chat can act in the app through tools that run on the phone (`src/services/a
 
 ### Food Data
 When you log food in chat, the AI only reads your sentence; the numbers come from `src/data/foodTable.ts`, so the same input always gives the same result. Nutrition per 100 g is from **USDA FoodData Central** (public domain, CC0): U.S. Department of Agriculture, Agricultural Research Service, FoodData Central, [fdc.nal.usda.gov](https://fdc.nal.usda.gov). Indian names and portion sizes (roti, katori, plate…) are Vyana's own approximations. To rebuild the table, download the SR Legacy and FNDDS CSV files from FoodData Central and run `python3 -I scripts/food-table/build_food_table.py <usda-dir> src/data/foodTable.ts`.
+
+### Exercise Drawings
+The how-to steps and tips for each exercise (`src/data/exerciseDetails.ts`) are written for Vyana. Exercise drawings are bundled in the app (`assets/exercises`), so the Gym screens work offline. They are from **Everkinetic** by Greg Priday ([github.com/everkinetic/data](https://github.com/everkinetic/data)), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), recoloured for the dark theme; the adapted drawings are under the same license, and the app credits them wherever they are shown. A drawing is only used when it shows the same movement as the exercise; exercises without one show their muscle-group icon. Workout plan covers are [Unsplash](https://unsplash.com/license) photos, bundled in `assets/plan-covers`. To rebuild the drawings, clone the Everkinetic repo and run `python3 -I scripts/exercise-images/build_exercise_images.py <everkinetic>/dist .` (needs ffmpeg).
 
 ---
 
