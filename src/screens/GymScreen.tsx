@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
+import { toLocalDateKey } from '../utils/date';
 import { getExerciseDetail, getExerciseImageSource, isSvgUrl } from '../data/exerciseDetails';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
@@ -152,7 +153,7 @@ const resetWorkout = () => {
   setSettingsVisible(false);
 };
   const finishWorkout = () => {
-    const date = new Date().toISOString().split('T')[0];
+    const date = toLocalDateKey();
 
     // Log all exercises to workout history
     exercises.forEach((exercise) => {
@@ -206,7 +207,7 @@ const resetWorkout = () => {
 
     addSavedWorkout({
       id: `saved-${Date.now()}`,
-      name: name.trim() || `Workout ${new Date().toISOString().split('T')[0]}`,
+      name: name.trim() || `Workout ${toLocalDateKey()}`,
       exercises: exercises.map((ex) => ({
         name: ex.template.name,
         category: ex.template.category,
@@ -215,7 +216,7 @@ const resetWorkout = () => {
         weight: ex.sets[ex.sets.length - 1]?.weight || '0',
       })),
       durationSeconds: elapsedSeconds,
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateKey(),
       totalVolume: Math.round(volume),
     });
   };

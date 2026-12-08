@@ -1,4 +1,4 @@
-const { withMainActivity, withAndroidManifest } = require('@expo/config-plugins');
+const { withMainActivity, withAndroidManifest } = require('expo/config-plugins');
 
 /**
  * Config plugin that:

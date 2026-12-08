@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import type { DailyStats, MeditationEntry } from '../types/models';
 import { seedMeditation } from '../utils/mockData';
+import { toLocalDateKey } from '../utils/date';
 
 type WellnessState = {
   dailyStats: DailyStats;
@@ -14,7 +15,7 @@ type WellnessState = {
   logMeditation: (session: MeditationEntry) => void;
 };
 
-const today = new Date().toISOString().slice(0, 10);
+const today = toLocalDateKey();
 
 const defaultDailyStats: DailyStats = {
   date: today,

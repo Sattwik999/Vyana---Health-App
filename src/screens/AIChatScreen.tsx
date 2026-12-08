@@ -35,8 +35,9 @@ import { ThinkingIndicator } from '../components/ThinkingIndicator';
 import { colors, radius, spacing } from '../constants/theme';
 import { getAIContextContext } from '../services/aiContext';
 import { createSession, addMessage, getLatestSession, getMessagesBySession } from '../services/chatHistoryService';
-import { sendFitBuddyMessageStream } from '../services/huggingfaceStream';
-import { sendFitBuddyMessage, type FitBuddyChatMessage } from '../services/huggingface';
+import { sendFitBuddyMessageStream } from '../services/aiChatStream';
+import { sendFitBuddyMessage, type FitBuddyChatMessage } from '../services/aiChat';
+import { aiConfigured } from '../services/aiProviders';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import type { RootStackParamList } from '../navigation/types';
 
@@ -74,7 +75,7 @@ export function AIChatScreen() {
     navigation.setOptions({ headerShown: false });
   }, [navigation]);
 
-  const apiKeyConfigured = Boolean(process.env.EXPO_PUBLIC_HF_API_KEY);
+  const apiKeyConfigured = aiConfigured;
 
   // ─── Restore last session on mount ───────────────────────────────────────────
   useEffect(() => {
@@ -385,7 +386,7 @@ export function AIChatScreen() {
           <View style={styles.keyNotice}>
             <MaterialCommunityIcons name="key-variant" size={20} color={colors.warning} />
             <Text style={styles.keyNoticeText}>
-              Add EXPO_PUBLIC_HF_API_KEY to your .env file and restart Expo to enable AI chat.
+              Add EXPO_PUBLIC_GROQ_API_KEY to your .env file and restart Expo to enable AI chat.
             </Text>
           </View>
         )}

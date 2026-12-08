@@ -10,6 +10,13 @@ export interface RoutineTask {
   completed: boolean;
   time: string;
   recurringDaily: boolean;
+  /** Day the task belongs to (YYYY-MM-DD). Recurring daily tasks show on every day. */
+  date: string;
+  notes?: string;
+  /** Scheduled reminder, cancelled when the task is edited or deleted. */
+  notificationId?: string;
+  /** When the reminder fires (ISO time); once past, the reminder is no longer shown. */
+  reminderAt?: string;
 }
 
 export interface WorkoutEntry {
