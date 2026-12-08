@@ -173,10 +173,12 @@ export function PomodoroScreen() {
   const setupNotifications = async () => {
     const { status } = await Notifications.requestPermissionsAsync();
     if (status === 'granted') {
+      // No `sound` key: an Android channel then uses the phone's default
+      // notification sound. A channel's `sound` must name a bundled file, so
+      // 'default' was looked up as a file and logged an error.
       await Notifications.setNotificationChannelAsync('pomodoro', {
         name: 'Pomodoro Timer',
         importance: Notifications.AndroidImportance.HIGH,
-        sound: 'default',
       });
     }
   };
