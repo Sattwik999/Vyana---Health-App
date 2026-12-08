@@ -1,0 +1,281 @@
+// Offline tests for repeats, reminders, tools (against real SQLite) and the agent loop (scripted Groq).
+// Run with sh tests/run-agent.sh
+const Module = require('module');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+const [compiled, dbFile] = process.argv.slice(2);
+
+process.env.EXPO_PUBLIC_GROQ_API_KEY = 'test-key';
+delete process.env.EXPO_PUBLIC_HF_API_KEY;
+
+// ── Stand-ins ──
+let rawDb;
+const sqliteShim = {
+  openDatabaseAsync: async () => {
+    rawDb = rawDb ?? new DatabaseSync(dbFile);
+    const db = rawDb;
+    const bind = (p) => (p === undefined ? [] : Array.isArray(p) ? p : [p]);
+    return {
+      execAsync: async (sql) => db.exec(sql),
+      runAsync: async (sql, p) => { const r = db.prepare(sql).run(...bind(p)); return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) }; },
+      getAllAsync: async (sql, p) => db.prepare(sql).all(...bind(p)).map((r) => ({ ...r })),
+      getFirstAsync: async (sql, p) => { const r = db.prepare(sql).get(...bind(p)); return r ? { ...r } : null; },
+    };
+  },
+};
+const scheduled = new Map();
+let nextId = 0;
+let failScheduleAfter = Infinity; // simulate a scheduling failure part-way
+const notifications = {
+  SchedulableTriggerInputTypes: { DATE: 'date', DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', TIME_INTERVAL: 'timeInterval' },
+  scheduleNotificationAsync: async ({ content, trigger }) => {
+    if (scheduled.size >= failScheduleAfter) throw new Error('denied');
+    const id = `n${++nextId}`;
+    scheduled.set(id, { body: content.body, trigger });
+    return id;
+  },
+  cancelScheduledNotificationAsync: async (id) => { scheduled.delete(id); },
+};
+const origLoad = Module._load;
+Module._load = function (req, ...rest) {
+  if (req === 'expo-sqlite') return sqliteShim;
+  if (req === 'expo-notifications') return notifications;
+  if (req === 'react-native') return { AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'android' }, Linking: {} };
+  if (req === 'react-native-health-connect') return { SdkAvailabilityStatus: {} };
+  if (req === 'expo-sensors') return { Pedometer: {} };
+  return origLoad.call(this, req, ...rest);
+};
+
+let fails = 0;
+const check = (label, ok, detail = '') => {
+  if (!ok) fails++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' — ' + detail : ''}`);
+};
+const section = (name) => console.log(`\n── ${name} ──`);
+const req = (p) => require(path.join(compiled, p));
+
+(async () => {
+  // ── An install from before repeats existed: old table, single reminder id ──
+  rawDb = new DatabaseSync(dbFile);
+  rawDb.exec(`CREATE TABLE RoutineTask (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'morning',
+    completed INTEGER NOT NULL DEFAULT 0, time TEXT NOT NULL DEFAULT '', recurring_daily INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL,
+    notes TEXT, notification_id TEXT, reminder_at TEXT, created_at TEXT NOT NULL)`);
+  rawDb.prepare(`INSERT INTO RoutineTask (id, title, category, completed, time, recurring_daily, date, notification_id, reminder_at, created_at)
+    VALUES ('old-1', 'Old task', 'morning', 0, '7:00 AM', 0, '2026-12-08', 'legacy-id', '2099-01-01T00:00:00.000Z', '2026-12-01')`).run();
+
+  const db = req('services/offlineDatabase.js');
+  const sched = req('utils/routineSchedule.js');
+  const reminders = req('services/reminders.js');
+  const { useRoutineStore } = req('store/useRoutineStore.js');
+  const { useUserStore } = req('store/useUserStore.js');
+  const { AGENT_TOOLS, ToolInputError } = req('services/agent/tools.js');
+  const agent = req('services/agent/agent.js');
+  const { toLocalDateKey } = req('utils/date.js');
+  const tool = (name) => AGENT_TOOLS.find((t) => t.name === name);
+  const now = new Date();
+  const day = (n) => toLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+  const TODAY = day(0);
+  const settle = () => new Promise((r) => setTimeout(r, 100));
+
+  section('Upgrade from an older install');
+  await db.initializeDatabase();
+  const cols = rawDb.prepare(`PRAGMA table_info(RoutineTask)`).all().map((c) => c.name);
+  check('new columns added', ['repeat', 'completed_dates', 'remind'].every((c) => cols.includes(c)), cols.join(','));
+  await useRoutineStore.getState().loadTasks();
+  const old = useRoutineStore.getState().tasks.find((t) => t.id === 'old-1');
+  check('old single reminder id loads as a list', JSON.stringify(old?.notificationIds) === '["legacy-id"]');
+  check('old task has no repeat', old && old.repeat === undefined && old.completedDates === undefined);
+
+  section('Repeat rules');
+  const t = (o) => ({ id: 'x', title: 'X', category: 'morning', completed: false, time: '', recurringDaily: false, date: '2026-12-07', ...o });
+  // 2026-12-07 is a Monday.
+  check('daily: not before start', !sched.occursOn(t({ repeat: 'daily' }), '2026-12-06'));
+  check('daily: every day after', sched.occursOn(t({ repeat: 'daily' }), '2026-12-25'));
+  check('weekdays: Friday yes, Saturday no', sched.occursOn(t({ repeat: 'weekdays' }), '2026-12-11') && !sched.occursOn(t({ repeat: 'weekdays' }), '2026-12-12'));
+  check('weekly: next Monday yes, Tuesday no', sched.occursOn(t({ repeat: 'weekly' }), '2026-12-14') && !sched.occursOn(t({ repeat: 'weekly' }), '2026-12-15'));
+  check('monthly: 7th of next month', sched.occursOn(t({ repeat: 'monthly' }), '2027-01-07') && !sched.occursOn(t({ repeat: 'monthly' }), '2027-01-08'));
+  check('monthly on the 31st skips short months', !sched.occursOn(t({ repeat: 'monthly', date: '2026-12-31' }), '2027-02-28'));
+  check('old "recurringDaily" still means daily', sched.occursOn(t({ recurringDaily: true }), '2026-12-20'));
+  check('per-day done for repeating tasks', sched.isDoneOn(t({ repeat: 'daily', completedDates: ['2026-12-09'] }), '2026-12-09') && !sched.isDoneOn(t({ repeat: 'daily', completedDates: ['2026-12-09'] }), '2026-12-10'));
+  check('describe weekly', sched.describeRepeat(t({ repeat: 'weekly' })) === 'Every Monday');
+  check('describe monthly 21st/22nd/23rd/11th', ['21', '22', '23', '11'].map((d) => sched.describeRepeat(t({ repeat: 'monthly', date: `2026-12-${d}` }))).join('|') === 'Monthly on the 21st|Monthly on the 22nd|Monthly on the 23rd|Monthly on the 11th');
+
+  section('Reminders');
+  let r = await reminders.scheduleTaskReminders({ title: 'Wd', date: TODAY, time: '7:30 AM', repeat: 'weekdays' });
+  const wd = r.notificationIds.map((id) => scheduled.get(id).trigger);
+  check('weekdays → 5 weekly triggers Mon–Fri', wd.length === 5 && wd.map((x) => x.weekday).join() === '2,3,4,5,6' && wd.every((x) => x.type === 'weekly' && x.hour === 7 && x.minute === 30));
+  r = await reminders.scheduleTaskReminders({ title: 'M', date: '2026-12-15', time: '9:00 AM', repeat: 'monthly' });
+  check('monthly → day 15', scheduled.get(r.notificationIds[0]).trigger.day === 15);
+  r = await reminders.scheduleTaskReminders({ title: 'Past', date: day(-1), time: '9:00 AM' });
+  check('one-off in the past → nothing scheduled', !r.notificationIds);
+  const before = scheduled.size;
+  failScheduleAfter = scheduled.size + 2;
+  r = await reminders.scheduleTaskReminders({ title: 'Half', date: TODAY, time: '6:00 AM', repeat: 'weekdays' });
+  failScheduleAfter = Infinity;
+  check('partial failure leaves nothing behind', !r.notificationIds && scheduled.size === before);
+
+  section('Tools');
+  await db.saveUserProfile({ name: 'Arjun', age: 25, gender: 'male', unitSystem: 'metric', height: 175, weight: 70, activityLevel: 'moderate', goal: 'build_muscle', imageUri: null, stepGoal: 8000, calorieGoal: 2600, proteinGoal: 140, sleepGoal: 8, isProfileComplete: true });
+  useUserStore.getState().setFromProfile(await db.getUserProfile());
+
+  const rejects = async (name, args, re) => {
+    try { await tool(name).run(args); return false; } catch (e) { return e instanceof ToolInputError && re.test(e.message); }
+  };
+  check('bad date rejected', await rejects('add_task', { title: 'A', date: '2026-02-30' }, /real date/));
+  check('date over a year away rejected', await rejects('add_task', { title: 'A', date: '2030-01-01' }, /within a year/));
+  check('bad time rejected', await rejects('add_task', { title: 'A', time: '25:00' }, /HH:MM/));
+  check('reminder without time rejected', await rejects('add_task', { title: 'A', reminder: true }, /needs a "time"/));
+  check('silly sleep rejected', await rejects('log_sleep', { hours: 30 }, /between/));
+  check('goal out of range rejected', await rejects('set_goal', { goal: 'steps', value: 200 }, /between/));
+
+  const added = await tool('add_task').run({ title: 'Stretch', time: '23:59', repeat: 'daily' });
+  const stretch = useRoutineStore.getState().tasks.find((x) => x.title === 'Stretch');
+  check('repeating task saved with reminder', stretch.repeat === 'daily' && stretch.remind && stretch.notificationIds.length === 1);
+  check('duplicate title on same day blocked', await rejects('add_task', { title: 'stretch' }, /already on/));
+
+  const tick = await tool('update_task').run({ task: 'Stretch', done: true });
+  let s2 = useRoutineStore.getState().tasks.find((x) => x.id === stretch.id);
+  check('repeating task ticked for today only', sched.isDoneOn(s2, TODAY) && !sched.isDoneOn(s2, day(1)) && s2.completed === false);
+  await tick.action.undo();
+  s2 = useRoutineStore.getState().tasks.find((x) => x.id === stretch.id);
+  check('undo un-ticks it', !sched.isDoneOn(s2, TODAY));
+
+  const oldIds = s2.notificationIds;
+  const moved = await tool('update_task').run({ task: 'Stretch', time: '22:15' });
+  s2 = useRoutineStore.getState().tasks.find((x) => x.id === stretch.id);
+  const newIds = s2.notificationIds;
+  check('moving cancels old reminder and schedules new', oldIds.every((id) => !scheduled.has(id)) && newIds.every((id) => scheduled.get(id)?.trigger.hour === 22));
+  await moved.action.undo();
+  s2 = useRoutineStore.getState().tasks.find((x) => x.id === stretch.id);
+  check('undo of move restores time and an 11:59 PM reminder', s2.time === '11:59 PM' && newIds.every((id) => !scheduled.has(id)) && s2.notificationIds.every((id) => scheduled.get(id)?.trigger.hour === 23));
+
+  check('ambiguous title lists choices', await (async () => {
+    useRoutineStore.getState().addTask(t({ id: 'w1', title: 'Water plants', date: TODAY }));
+    useRoutineStore.getState().addTask(t({ id: 'w2', title: 'Water bottle refill', date: TODAY }));
+    return rejects('update_task', { task: 'water', done: true }, /More than one task/);
+  })());
+
+  const slept = await tool('log_sleep').run({ hours: 7.5 });
+  await settle();
+  check('sleep logged and daily total saved', (await db.getTotalSleepByDate(TODAY)) === 7.5 && (await db.getDailyMetrics(TODAY)).sleep_hours === 7.5);
+  await slept.action.undo();
+  check('undo removes the sleep entry and total', (await db.getTotalSleepByDate(TODAY)) === 0 && (await db.getDailyMetrics(TODAY)).sleep_hours === 0);
+
+  const goal = await tool('set_goal').run({ goal: 'sleep_hours', value: 7.3 });
+  check('sleep goal rounds to half hours', useUserStore.getState().user.sleepGoal === 7.5);
+  await goal.action.undo();
+  check('undo restores the previous goal', useUserStore.getState().user.sleepGoal === 8);
+
+  const mem = await tool('remember').run({ fact: 'Knee injury, avoid jumping' });
+  check('fact remembered', (await db.getUserMemories()).some((m) => m.value.startsWith('Knee')));
+  await mem.action.undo();
+  check('undo forgets it', !(await db.getUserMemories()).some((m) => m.value.startsWith('Knee')));
+
+  const dayOut = (await tool('get_day').run({})).output;
+  check('get_day lists today\'s tasks', dayOut.tasks.some((x) => x.title === 'Stretch') && dayOut.goals.protein_g === 140);
+
+  section('Stream parser');
+  const tokens = [];
+  const parser = agent.createRoundParser((tk) => tokens.push(tk));
+  parser.push('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"add_','');
+  parser.push('task","arguments":"{\\"title\\":"}}]}}]}\n');
+  parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"Run\\"}"}}]}}]}\n');
+  parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"get_day","arguments":"{}"}}]}}]}\ndata: [DONE]');
+  const parsed = parser.finish();
+  check('text streamed to the screen', tokens.join('') === 'Hi');
+  check('fragmented tool call reassembled', parsed.toolCalls[0].name === 'add_task' && parsed.toolCalls[0].arguments === '{"title":"Run"}');
+  check('second call kept in order', parsed.toolCalls[1].name === 'get_day' && parsed.toolCalls.length === 2);
+
+  section('Agent loop (scripted Groq)');
+  const sse = (obj) => `data: ${JSON.stringify(obj)}\n\ndata: [DONE]\n\n`;
+  const toolCallReply = (calls) => sse({ choices: [{ delta: { tool_calls: calls.map((c, i) => ({ index: i, id: `id${i}${Math.random()}`, function: { name: c[0], arguments: JSON.stringify(c[1]) } })) } }] });
+  const textReply = (text) => sse({ choices: [{ delta: { content: text } }] });
+  let script = [];
+  let requests = [];
+  global.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    const next = script.shift();
+    if (!next) throw new Error('no scripted reply');
+    if (next.status) return new Response(next.body ?? '{}', { status: next.status });
+    return new Response(next, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  const msg = (text) => [{ role: 'user', text, timestamp: Date.now() }];
+
+  script = [toolCallReply([['add_task', { title: 'Loop task' }]]), textReply('Added it.')];
+  requests = [];
+  let res = await agent.runAgent({ messages: msg('add loop task') });
+  check('tool call → result → final answer', res.text === 'Added it.' && res.actions.length === 1 && requests.length === 2);
+  check('tool result sent back to the model', requests[1].messages.some((m) => m.role === 'tool' && m.content.includes('Loop task')));
+  check('date and time given to the model', /Today is .*\(\d{4}-\d{2}-\d{2}\)/.test(requests[0].messages[0].content));
+  check('tool calls use low temperature', requests[0].temperature === 0.3 && requests[0].tool_choice === 'auto');
+
+  script = [{ status: 429, body: '{"error":{"message":"Rate limit"}}' }, textReply('From the smaller model.')];
+  requests = [];
+  res = await agent.runAgent({ messages: msg('hello') });
+  check('rate limit falls back to the second model', res.text === 'From the smaller model.' && requests[0].model === 'openai/gpt-oss-120b' && requests[1].model === 'openai/gpt-oss-20b');
+
+  script = [{ status: 400, body: '{"error":{"message":"bad","code":"tool_use_failed","failed_generation":"x"}}' }, textReply('Second try worked.')];
+  requests = [];
+  res = await agent.runAgent({ messages: msg('hello') });
+  check('malformed tool call retried at temperature 0', res.text === 'Second try worked.' && requests[1].temperature === 0 && requests[1].model === requests[0].model);
+
+  script = [toolCallReply([['add_task', { title: 'Before limit' }]]), { status: 429 }, { status: 429 }];
+  res = await agent.runAgent({ messages: msg('add before limit') });
+  check('failure after a change keeps the change', res.actions.length === 1 && /Done: Added "Before limit"/.test(res.text), res.text);
+
+  script = [{ status: 429 }, { status: 429 }];
+  let threw = false;
+  try { await agent.runAgent({ messages: msg('hello') }); } catch (e) { threw = /429/.test(e.message); }
+  check('failure before any change is reported', threw);
+
+  script = [toolCallReply([1, 2, 3, 4, 5, 6].map((i) => ['add_task', { title: `Many ${i}` }])), textReply('ok')];
+  res = await agent.runAgent({ messages: msg('add six') });
+  check('at most 5 changes per message', res.actions.length === 5 && !useRoutineStore.getState().tasks.some((x) => x.title === 'Many 6'));
+
+  script = [toolCallReply([['add_task', '{not json']]), textReply('Sorry.')];
+  // Arguments that are not valid JSON go back to the model as an error.
+  script[0] = sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'bad', function: { name: 'add_task', arguments: '{not json' } }] } }] });
+  requests = [];
+  res = await agent.runAgent({ messages: msg('x') });
+  check('invalid arguments reported to the model, nothing changed', res.actions.length === 0 && requests[1].messages.some((m) => m.role === 'tool' && /not valid JSON/.test(m.content)));
+
+  section('Correcting add_task mistakes');
+  const corrected = (args, request) => {
+    const copy = { ...args };
+    agent.correctTaskArgs(copy, request);
+    return copy;
+  };
+  let c = corrected({ title: 'Stretching', date: day(1), time: '07:00' }, 'Every Monday is my rest day, so add a stretching session tomorrow at 7 am');
+  check('one-off stays one-off when a weekly habit is mentioned', c.repeat === undefined && c.date === day(1), JSON.stringify(c));
+  c = corrected({ title: 'Call mom', date: day(1), time: '18:00', reminder: true }, 'Remind me to call mom tomorrow at 6 pm, she always calls every Sunday');
+  check('one-off reminder stays one-off', c.repeat === undefined && c.weekday === undefined && c.date === day(1), JSON.stringify(c));
+  c = corrected({ title: 'Badminton', date: TODAY, time: '18:30', repeat: 'weekdays' }, 'I play badminton every Monday at 6:30 pm');
+  check('"weekdays" for "every Monday" becomes weekly on Monday', c.repeat === 'weekly' && c.weekday === 'monday' && c.date === undefined, JSON.stringify(c));
+  c = corrected({ title: 'Swim', date: '2026-12-20', repeat: 'weekly' }, 'Swimming every Friday from 2026-12-20');
+  check('explicit start date is kept', c.weekday === 'friday' && c.date === '2026-12-20', JSON.stringify(c));
+  c = corrected({ title: 'Yoga', repeat: 'weekly', weekday: 'monday' }, 'Yoga every Monday and Thursday');
+  check('two days are left to the model', c.weekday === 'monday', JSON.stringify(c));
+  c = corrected({ title: 'Buy milk', time: '18:00', reminder: true }, 'add buy milk to my to-do list');
+  check('plain to-do: invented time and reminder removed', c.time === undefined && c.reminder === false, JSON.stringify(c));
+  c = corrected({ title: 'Gym', time: '18:00' }, 'add gym to my list at 6');
+  check('to-do with a time keeps it', c.time === '18:00', JSON.stringify(c));
+
+  // End to end: the model's one-off task is saved as a one-off.
+  for (const [say, args] of [
+    ['Every Monday is my rest day, so add a stretching session tomorrow at 7 am', { title: 'Stretching session', date: day(1), time: '07:00' }],
+    ['Remind me to call mom tomorrow at 6 pm, she always calls every Sunday', { title: 'Call mom', date: day(1), time: '18:00', reminder: true }],
+  ]) {
+    script = [toolCallReply([['add_task', args]]), textReply('ok')];
+    res = await agent.runAgent({ messages: msg(say) });
+    const saved = useRoutineStore.getState().tasks.find((x) => x.title === args.title);
+    check(`saved as one-off: "${args.title}"`, saved && !saved.repeat && saved.date === day(1), saved && `${saved.repeat ?? 'one-off'} ${saved.date}`);
+  }
+
+  await settle();
+  console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => {
+  console.error('ERROR', e);
+  process.exit(1);
+});

@@ -2,8 +2,12 @@ import type { ComponentProps } from 'react';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { colors } from '../../constants/theme';
-import type { RoutinePeriod, RoutineTask } from '../../types/models';
+import type { RoutinePeriod } from '../../types/models';
 import { toLocalDateKey } from '../../utils/date';
+import { periodForTime } from '../../utils/routineSchedule';
+
+// Times, repeats and done state live in utils/routineSchedule (no UI dependencies).
+export * from '../../utils/routineSchedule';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -19,10 +23,7 @@ export function getPeriod(key: RoutinePeriod) {
 
 /** The period of the day right now, used as the default for new tasks. */
 export function currentPeriod(): RoutinePeriod {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'morning';
-  if (hour < 17) return 'afternoon';
-  return 'evening';
+  return periodForTime(new Date().getHours());
 }
 
 export const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -67,57 +68,4 @@ export function buildCalendarWeeks(month: Date): Date[][] {
     weeks[weeks.length - 1].push(new Date(year, monthIndex, 1 - firstWeekday + i));
   }
   return weeks;
-}
-
-/** Parses "9:00 AM", "9:00am" or "14:30" into hours and minutes. */
-export function parseTimeString(value: string): { hours: number; minutes: number } | null {
-  const text = value.trim();
-
-  const ampm = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-  if (ampm) {
-    let hours = parseInt(ampm[1], 10);
-    const minutes = parseInt(ampm[2], 10);
-    if (hours < 1 || hours > 12 || minutes > 59) return null;
-    const period = ampm[3].toUpperCase();
-    if (period === 'PM' && hours !== 12) hours += 12;
-    if (period === 'AM' && hours === 12) hours = 0;
-    return { hours, minutes };
-  }
-
-  const h24 = text.match(/^(\d{1,2}):(\d{2})$/);
-  if (h24) {
-    const hours = parseInt(h24[1], 10);
-    const minutes = parseInt(h24[2], 10);
-    if (hours < 24 && minutes < 60) return { hours, minutes };
-  }
-
-  return null;
-}
-
-/** "7:05 AM" */
-export function formatClockTime({ hours, minutes }: { hours: number; minutes: number }) {
-  const suffix = hours >= 12 ? 'PM' : 'AM';
-  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${suffix}`;
-}
-
-/** True while the task has a reminder that has not fired yet. */
-export function hasPendingReminder(task: RoutineTask, now = Date.now()) {
-  return Boolean(task.notificationId && task.reminderAt && Date.parse(task.reminderAt) > now);
-}
-
-const PERIOD_START_MINUTES: Record<RoutinePeriod, number> = {
-  morning: 6 * 60,
-  afternoon: 12 * 60,
-  evening: 18 * 60,
-};
-
-/** Open tasks first, then by time of day; untimed tasks sit at the start of their period. */
-export function compareTasks(a: RoutineTask, b: RoutineTask) {
-  if (a.completed !== b.completed) return a.completed ? 1 : -1;
-  return minuteOfDay(a) - minuteOfDay(b);
-}
-
-function minuteOfDay(task: RoutineTask) {
-  const parsed = parseTimeString(task.time);
-  return parsed ? parsed.hours * 60 + parsed.minutes : PERIOD_START_MINUTES[task.category];
 }

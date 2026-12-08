@@ -72,14 +72,14 @@ export function getChatProviders(): ChatProvider[] {
 // ~8,000 characters is roughly 2,000 tokens.
 const HISTORY_CHAR_BUDGET = 8000;
 
-function trimHistory(messages: FitBuddyChatMessage[]) {
+export function trimHistory(messages: FitBuddyChatMessage[], charBudget = HISTORY_CHAR_BUDGET) {
   const kept: FitBuddyChatMessage[] = [];
   let used = 0;
 
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     used += messages[i].text.length;
     // Always keep the newest message, even if it alone is over budget.
-    if (kept.length > 0 && used > HISTORY_CHAR_BUDGET) break;
+    if (kept.length > 0 && used > charBudget) break;
     kept.unshift(messages[i]);
   }
 

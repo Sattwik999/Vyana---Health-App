@@ -16,13 +16,16 @@ import {
   compareTasks,
   currentPeriod,
   hasPendingReminder,
+  isDoneOn,
   isSameDay,
-  parseTimeString,
+  occursOn,
+  repeatOf,
   startOfMonth,
   toDateKey,
 } from '../components/routine/routineHelpers';
 import { colors, spacing } from '../constants/theme';
 import type { RootStackParamList } from '../navigation/types';
+import { cancelReminders, scheduleReminderIn, scheduleTaskReminders, type ReminderResult } from '../services/reminders';
 import { useRoutineStore } from '../store/useRoutineStore';
 import type { RoutineTask } from '../types/models';
 
@@ -72,15 +75,16 @@ export function RoutineScreen() {
   const isToday = isSameDay(selectedDate, new Date());
 
   const dayTasks = useMemo(
-    () => tasks.filter((t) => t.recurringDaily || t.date === dateKey).sort(compareTasks),
+    () => tasks.filter((t) => occursOn(t, dateKey)).sort((a, b) => compareTasks(a, b, dateKey)),
     [tasks, dateKey],
   );
+  // Dots mark one-off tasks only; a repeating task would dot every day.
   const markedDates = useMemo(
-    () => new Set(tasks.filter((t) => !t.recurringDaily).map((t) => t.date)),
+    () => new Set(tasks.filter((t) => !repeatOf(t)).map((t) => t.date)),
     [tasks],
   );
   const visibleTasks = dayTasks.slice(0, visibleCount);
-  const doneCount = dayTasks.filter((t) => t.completed).length;
+  const doneCount = dayTasks.filter((t) => isDoneOn(t, dateKey)).length;
 
   // ─── Calendar ──────────────────────────────────────────────────────────────
 
@@ -112,16 +116,16 @@ export function RoutineScreen() {
   }
 
   function handleToggleComplete(task: RoutineTask) {
-    toggleTask(task.id);
-    playToggleHaptic(!task.completed);
+    toggleTask(task.id, dateKey);
+    playToggleHaptic(!isDoneOn(task, dateKey));
   }
 
   async function handleSave(values: TaskFormValues) {
     if (!form) return;
+    const repeat = values.repeat === 'none' ? undefined : values.repeat;
 
     if (form.mode === 'add') {
-      const reminder = await scheduleReminder(values, selectedDate);
-      addTask({
+      const task: RoutineTask = {
         id: `task-${Date.now()}`,
         title: values.title,
         notes: values.notes,
@@ -130,8 +134,10 @@ export function RoutineScreen() {
         completed: false,
         recurringDaily: false,
         date: dateKey,
-        ...reminder,
-      });
+        repeat,
+        remind: values.reminderEnabled && Boolean(values.time),
+      };
+      addTask({ ...task, ...(await remindersFor(values, task)) });
       setForm(null);
       return;
     }
@@ -142,24 +148,29 @@ export function RoutineScreen() {
       return;
     }
 
-    let reminder: Reminder = { notificationId: task.notificationId, reminderAt: task.reminderAt };
-    if (values.reminderDirty || values.time !== task.time) {
-      await cancelReminder(task.notificationId);
-      reminder = (await scheduleReminder(values, selectedDate)) ?? { notificationId: undefined, reminderAt: undefined };
-    }
-
-    updateTask(task.id, {
+    const next: RoutineTask = {
+      ...task,
       title: values.title,
       notes: values.notes,
       category: values.category,
       time: values.time,
-      ...reminder,
-    });
+      repeat,
+      recurringDaily: false,
+    };
+    // Reschedule only when something the reminder depends on changed.
+    if (values.reminderDirty || values.time !== task.time || repeat !== repeatOf(task)) {
+      await cancelReminders(task.notificationIds);
+      next.notificationIds = undefined;
+      next.reminderAt = undefined;
+      next.remind = values.reminderEnabled && Boolean(values.time);
+      Object.assign(next, await remindersFor(values, next));
+    }
+    updateTask(task.id, next);
     setForm(null);
   }
 
   async function handleDelete(task: RoutineTask) {
-    await cancelReminder(task.notificationId);
+    await cancelReminders(task.notificationIds);
     deleteTask(task.id);
     setForm(null);
     setExpandedId(null);
@@ -250,6 +261,7 @@ export function RoutineScreen() {
                     <TodoItem
                       key={task.id}
                       task={task}
+                      done={isDoneOn(task, dateKey)}
                       expanded={expandedId === task.id}
                       onToggleExpand={() => setExpandedId((id) => (id === task.id ? null : task.id))}
                       onToggleComplete={() => handleToggleComplete(task)}
@@ -298,6 +310,7 @@ function emptyFormValues(): TaskFormValues {
     notes: '',
     category: currentPeriod(),
     time: '',
+    repeat: 'none',
     reminderEnabled: false,
     reminderMinutes: 15,
     reminderDirty: false,
@@ -310,51 +323,21 @@ function formValuesFromTask(task: RoutineTask): TaskFormValues {
     notes: task.notes ?? '',
     category: task.category,
     time: task.time,
+    repeat: repeatOf(task) ?? 'none',
     reminderEnabled: hasPendingReminder(task),
     reminderMinutes: 15,
     reminderDirty: false,
   };
 }
 
-type Reminder = { notificationId?: string; reminderAt?: string };
-
-/** Reminds at the task's time on `date`, or N minutes from now when it has no time. */
-async function scheduleReminder(values: TaskFormValues, date: Date): Promise<Reminder | undefined> {
-  if (!values.reminderEnabled) return undefined;
-
-  try {
-    const content = { title: '📋 Task Reminder', body: values.title, sound: true };
-    const parsed = parseTimeString(values.time);
-
-    if (parsed) {
-      const when = new Date(date.getFullYear(), date.getMonth(), date.getDate(), parsed.hours, parsed.minutes);
-      if (when.getTime() <= Date.now()) return undefined;
-      const notificationId = await Notifications.scheduleNotificationAsync({
-        content,
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
-      });
-      return { notificationId, reminderAt: when.toISOString() };
-    }
-
-    const seconds = values.reminderMinutes * 60;
-    const notificationId = await Notifications.scheduleNotificationAsync({
-      content,
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds },
-    });
-    return { notificationId, reminderAt: new Date(Date.now() + seconds * 1000).toISOString() };
-  } catch {
-    // Notification permission may not be granted.
-    return undefined;
-  }
-}
-
-async function cancelReminder(notificationId?: string) {
-  if (!notificationId) return;
-  try {
-    await Notifications.cancelScheduledNotificationAsync(notificationId);
-  } catch {
-    // Already delivered or cancelled.
-  }
+/**
+ * Schedules the reminder the form asked for: at the task's time (on every
+ * repeat), or a one-time nudge N minutes from now when the task has no time.
+ */
+async function remindersFor(values: TaskFormValues, task: RoutineTask): Promise<ReminderResult> {
+  if (!values.reminderEnabled) return {};
+  if (task.time) return scheduleTaskReminders(task);
+  return scheduleReminderIn(task.title, values.reminderMinutes);
 }
 
 function playToggleHaptic(checked: boolean) {

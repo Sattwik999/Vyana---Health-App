@@ -6,10 +6,12 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 
 import { colors } from '../../constants/theme';
 import type { RoutineTask } from '../../types/models';
-import { getPeriod, hasPendingReminder } from './routineHelpers';
+import { describeRepeat, getPeriod, hasPendingReminder } from './routineHelpers';
 
 type Props = {
   task: RoutineTask;
+  /** Done on the day being shown (repeating tasks are ticked per day). */
+  done: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
   onToggleComplete: () => void;
@@ -19,7 +21,7 @@ type Props = {
 const CHECKBOX_SIZE = 22;
 const CHECKBOX_GAP = 14;
 
-export function TodoItem({ task, expanded, onToggleExpand, onToggleComplete, onDetail }: Props) {
+export function TodoItem({ task, done, expanded, onToggleExpand, onToggleComplete, onDetail }: Props) {
   const period = getPeriod(task.category);
 
   return (
@@ -29,10 +31,10 @@ export function TodoItem({ task, expanded, onToggleExpand, onToggleComplete, onD
           onPress={onToggleComplete}
           hitSlop={10}
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: task.completed }}
+          accessibilityState={{ checked: done }}
           accessibilityLabel={task.title}
         >
-          {task.completed ? (
+          {done ? (
             <LinearGradient
               colors={[colors.primary, colors.secondary]}
               start={{ x: 0, y: 0 }}
@@ -54,7 +56,7 @@ export function TodoItem({ task, expanded, onToggleExpand, onToggleComplete, onD
           accessibilityHint={expanded ? 'Hides details' : 'Shows details'}
         >
           <Text
-            style={[styles.title, task.completed && styles.titleCompleted]}
+            style={[styles.title, done && styles.titleCompleted]}
             numberOfLines={expanded ? undefined : 1}
           >
             {task.title}
@@ -98,8 +100,13 @@ export function TodoItem({ task, expanded, onToggleExpand, onToggleComplete, onD
                 accessibilityLabel="Reminder set"
               />
             ) : null}
-            {task.recurringDaily ? (
-              <MaterialCommunityIcons name="repeat" size={14} color={colors.mutedText} accessibilityLabel="Daily" />
+            {describeRepeat(task) ? (
+              <>
+                <MaterialCommunityIcons name="repeat" size={14} color={colors.mutedText} />
+                <Text style={styles.metaText} numberOfLines={1}>
+                  {describeRepeat(task)}
+                </Text>
+              </>
             ) : null}
           </View>
 

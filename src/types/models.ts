@@ -3,19 +3,30 @@ export type MealCategory = 'breakfast' | 'lunch' | 'dinner' | 'snacks';
 export type WorkoutFocus = 'push' | 'pull' | 'legs' | 'upper' | 'lower' | 'full body';
 export type MoodType = 'great' | 'good' | 'okay' | 'low';
 
+/** How a task repeats after its first day. */
+export type RepeatRule = 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
 export interface RoutineTask {
   id: string;
   title: string;
   category: RoutinePeriod;
+  /** Done state of a one-off task. Repeating tasks use `completedDates`. */
   completed: boolean;
+  /** Display time such as "7:30 AM", or empty. */
   time: string;
+  /** Older flag for "every day"; `repeat` replaces it. */
   recurringDaily: boolean;
-  /** Day the task belongs to (YYYY-MM-DD). Recurring daily tasks show on every day. */
+  /** First (or only) day of the task, YYYY-MM-DD. */
   date: string;
   notes?: string;
-  /** Scheduled reminder, cancelled when the task is edited or deleted. */
-  notificationId?: string;
-  /** When the reminder fires (ISO time); once past, the reminder is no longer shown. */
+  repeat?: RepeatRule;
+  /** Days a repeating task was ticked off (YYYY-MM-DD). */
+  completedDates?: string[];
+  /** Remind at the task's time (on every repeat, for repeating tasks). */
+  remind?: boolean;
+  /** Scheduled reminders, cancelled when the task is edited or deleted. */
+  notificationIds?: string[];
+  /** When a one-off reminder fires (ISO time); once past, it is no longer shown. */
   reminderAt?: string;
 }
 

@@ -5,8 +5,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { colors } from '../../constants/theme';
-import type { RoutinePeriod } from '../../types/models';
-import { PERIODS, formatClockTime, parseTimeString } from './routineHelpers';
+import type { RepeatRule, RoutinePeriod } from '../../types/models';
+import { PERIODS, REPEAT_OPTIONS, formatClockTime, parseTimeString } from './routineHelpers';
 
 export type TaskFormValues = {
   title: string;
@@ -14,6 +14,7 @@ export type TaskFormValues = {
   category: RoutinePeriod;
   /** Normalised to "7:30 AM", or empty. */
   time: string;
+  repeat: RepeatRule | 'none';
   reminderEnabled: boolean;
   /** Used when there is no time: remind this many minutes from now. */
   reminderMinutes: number;
@@ -58,6 +59,10 @@ export function TaskForm({ mode, initialValues, allowRelativeReminder, onSave, o
     }
     if (values.time.trim() && !parsedTime) {
       setError('Enter the time like 7:30 AM or 19:30.');
+      return;
+    }
+    if (values.reminderEnabled && !parsedTime && values.repeat !== 'none') {
+      setError('Add a time to be reminded on each repeat.');
       return;
     }
     if (values.reminderEnabled && !parsedTime && !allowRelativeReminder) {
@@ -134,6 +139,27 @@ export function TaskForm({ mode, initialValues, allowRelativeReminder, onSave, o
         />
       </View>
 
+      {/* Repeat */}
+      <View style={styles.reminderSection}>
+        <Text style={styles.fieldLabel}>Repeat</Text>
+        <View style={styles.chipRow}>
+          {REPEAT_OPTIONS.map((option) => {
+            const active = values.repeat === option.id;
+            return (
+              <Pressable
+                key={option.id}
+                style={[styles.chip, styles.smallChip, active && styles.chipActive]}
+                onPress={() => update({ repeat: option.id, reminderDirty: true })}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
       {/* Reminder */}
       <View style={styles.reminderSection}>
         <Pressable
@@ -153,7 +179,7 @@ export function TaskForm({ mode, initialValues, allowRelativeReminder, onSave, o
         </Pressable>
 
         {values.reminderEnabled && !timeValid ? (
-          allowRelativeReminder ? (
+          allowRelativeReminder && values.repeat === 'none' ? (
             <View style={styles.chipRow}>
               {REMINDER_OPTIONS.map((option) => {
                 const active = values.reminderMinutes === option.minutes;
@@ -278,6 +304,11 @@ const styles = StyleSheet.create({
   },
   reminderSection: {
     gap: 8,
+  },
+  fieldLabel: {
+    color: colors.mutedText,
+    fontSize: 12,
+    fontFamily: 'Poppins_600SemiBold',
   },
   reminderToggle: {
     alignSelf: 'flex-start',

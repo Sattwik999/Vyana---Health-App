@@ -229,7 +229,7 @@
 import * as SQLite from 'expo-sqlite';
 
 import { normalizeActivity, normalizeGoal } from '../constants/profileOptions';
-import type { RoutinePeriod, RoutineTask } from '../types/models';
+import type { RepeatRule, RoutinePeriod, RoutineTask } from '../types/models';
 import { toLocalDateKey } from '../utils/date';
 
 export type UserProfileRow = {
@@ -403,6 +403,16 @@ export async function initializeDatabase() {
       await database.runAsync(
         `ALTER TABLE UserProfile ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`
       );
+    } catch {
+      // Column already exists — safe to ignore
+    }
+  }
+
+  // Migration: repeating tasks and reminders (tasks saved before these existed keep working).
+  const routineColumns = ['repeat TEXT', 'completed_dates TEXT', 'remind INTEGER NOT NULL DEFAULT 0'];
+  for (const column of routineColumns) {
+    try {
+      await database.runAsync(`ALTER TABLE RoutineTask ADD COLUMN ${column}`);
     } catch {
       // Column already exists — safe to ignore
     }
@@ -640,17 +650,19 @@ export type SleepLogEntry = {
   logged_at: string;
 };
 
+/** Returns the new entry's id (so it can be undone). */
 export async function insertSleepLog(
   sleepHours: number,
   date?: string
-): Promise<void> {
+): Promise<number> {
   const db = await getDatabase();
   const dateKey = date ?? getTodayDateKey();
   const loggedAt = new Date().toISOString();
-  await db.runAsync(
+  const result = await db.runAsync(
     `INSERT INTO SleepLog (sleep_hours, logged_at, date) VALUES (?, ?, ?)`,
     [sleepHours, loggedAt, dateKey]
   );
+  return result.lastInsertRowId;
 }
 
 export async function getSleepLogsByDate(date?: string): Promise<SleepLogEntry[]> {
@@ -795,9 +807,27 @@ type RoutineTaskRow = {
   recurring_daily: number;
   date: string;
   notes: string | null;
+  /** JSON array of ids; older rows hold a single id. */
   notification_id: string | null;
   reminder_at: string | null;
+  repeat: string | null;
+  /** JSON array of YYYY-MM-DD. */
+  completed_dates: string | null;
+  remind: number | null;
 };
+
+function parseJsonArray(value: string | null): string[] | undefined {
+  if (!value) return undefined;
+  if (!value.startsWith('[')) return [value];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(String) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const REPEAT_RULES: RepeatRule[] = ['daily', 'weekdays', 'weekly', 'monthly'];
 
 function mapRoutineTaskRow(row: RoutineTaskRow): RoutineTask {
   return {
@@ -809,7 +839,10 @@ function mapRoutineTaskRow(row: RoutineTaskRow): RoutineTask {
     recurringDaily: toBoolean(row.recurring_daily),
     date: row.date,
     notes: row.notes ?? undefined,
-    notificationId: row.notification_id ?? undefined,
+    repeat: REPEAT_RULES.includes(row.repeat as RepeatRule) ? (row.repeat as RepeatRule) : undefined,
+    completedDates: parseJsonArray(row.completed_dates),
+    remind: row.remind === 1,
+    notificationIds: parseJsonArray(row.notification_id),
     reminderAt: row.reminder_at ?? undefined,
   };
 }
@@ -825,8 +858,9 @@ export async function upsertRoutineTask(task: RoutineTask): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `INSERT INTO RoutineTask
-       (id, title, category, completed, time, recurring_daily, date, notes, notification_id, reminder_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, title, category, completed, time, recurring_daily, date, notes, notification_id, reminder_at,
+        repeat, completed_dates, remind, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        title = excluded.title,
        category = excluded.category,
@@ -836,7 +870,10 @@ export async function upsertRoutineTask(task: RoutineTask): Promise<void> {
        date = excluded.date,
        notes = excluded.notes,
        notification_id = excluded.notification_id,
-       reminder_at = excluded.reminder_at`,
+       reminder_at = excluded.reminder_at,
+       repeat = excluded.repeat,
+       completed_dates = excluded.completed_dates,
+       remind = excluded.remind`,
     [
       task.id,
       task.title,
@@ -846,8 +883,11 @@ export async function upsertRoutineTask(task: RoutineTask): Promise<void> {
       task.recurringDaily ? 1 : 0,
       task.date,
       task.notes ?? null,
-      task.notificationId ?? null,
+      task.notificationIds?.length ? JSON.stringify(task.notificationIds) : null,
       task.reminderAt ?? null,
+      task.repeat ?? null,
+      task.completedDates?.length ? JSON.stringify(task.completedDates) : null,
+      task.remind ? 1 : 0,
       new Date().toISOString(),
     ],
   );

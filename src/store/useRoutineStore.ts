@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { deleteRoutineTask, getRoutineTasks, upsertRoutineTask } from '../services/offlineDatabase';
 import type { RoutineTask } from '../types/models';
+import { repeatOf } from '../utils/routineSchedule';
 
 type RoutineState = {
   tasks: RoutineTask[];
@@ -10,7 +11,8 @@ type RoutineState = {
   addTask: (task: RoutineTask) => void;
   updateTask: (id: string, patch: Partial<RoutineTask>) => void;
   deleteTask: (id: string) => void;
-  toggleTask: (id: string) => void;
+  /** Ticks a task on or off. Repeating tasks are ticked for one day (YYYY-MM-DD). */
+  toggleTask: (id: string, dateKey: string) => void;
 };
 
 // The UI updates straight away; saving to SQLite happens in the background,
@@ -62,9 +64,17 @@ export const useRoutineStore = create<RoutineState>((set, get) => {
       persist(() => deleteRoutineTask(id));
     },
 
-    toggleTask: (id) => {
+    toggleTask: (id, dateKey) => {
       set((state) => ({
-        tasks: state.tasks.map((task) => (task.id === id ? { ...task, completed: !task.completed } : task)),
+        tasks: state.tasks.map((task) => {
+          if (task.id !== id) return task;
+          if (!repeatOf(task)) return { ...task, completed: !task.completed };
+          const dates = task.completedDates ?? [];
+          return {
+            ...task,
+            completedDates: dates.includes(dateKey) ? dates.filter((d) => d !== dateKey) : [...dates, dateKey],
+          };
+        }),
       }));
       saveTask(id);
     },
