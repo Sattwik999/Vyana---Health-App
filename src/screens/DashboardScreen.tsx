@@ -449,6 +449,8 @@ const navigation = useNavigation<any>();
   const caloriesEaten = trackedCalories > 0 ? trackedCalories : (dailyMetrics?.caloriesBurnt ?? 0);
   const calorieGoal = user?.calorieGoal ?? 0;
   const protein = todayMeals.reduce((sum, m) => sum + m.protein_grams, 0);
+  // Calories from food logged in chat (meals added by hand only record protein).
+  const caloriesFromFood = Math.round(todayMeals.reduce((sum, m) => sum + (m.calories ?? 0), 0));
   const proteinGoal = user?.proteinGoal ?? 0;
   const sleepHours = todaySleepTotal;
   const sleepGoal = user?.sleepGoal ?? 0;
@@ -635,7 +637,11 @@ const navigation = useNavigation<any>();
           value={caloriesEaten.toLocaleString()}
           subtitle={`${calorieGoal.toLocaleString()} target`}
           accent={colors.secondary}
-          footer={`${Math.round(caloriesProgress * 100)}% of target`}
+          footer={
+            caloriesFromFood > 0
+              ? `${Math.round(caloriesProgress * 100)}% · ${caloriesFromFood.toLocaleString()} eaten`
+              : `${Math.round(caloriesProgress * 100)}% of target`
+          }
           progress={caloriesProgress}
           onPress={() => setCaloriesModalVisible(true)}
           backgroundImage={calorieImg}

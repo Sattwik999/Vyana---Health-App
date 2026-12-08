@@ -52,7 +52,7 @@ const welcomeMessage =
 const TRY_SAYING = [
   'Remind me to drink water at 4 pm',
   'Every day at 7 am remind me to meditate',
-  'I slept 7 hours last night',
+  '250 g rice and a katori of dal for lunch',
   'How did I sleep this week?',
 ];
 

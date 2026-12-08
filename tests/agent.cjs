@@ -272,6 +272,61 @@ const req = (p) => require(path.join(compiled, p));
     check(`saved as one-off: "${args.title}"`, saved && !saved.repeat && saved.date === day(1), saved && `${saved.repeat ?? 'one-off'} ${saved.date}`);
   }
 
+  section('Food lookup');
+  const food = req('services/nutrition/foodLookup.js');
+  const key = (name) => food.findFood(name)?.key ?? null;
+  const lookups = [
+    ['rice', 'rice_cooked'], ['250 gm of rice', 'rice_cooked'], ['raw rice', 'rice_raw'], ['chawal', 'rice_cooked'],
+    ['rotis', 'roti'], ['2 chapatis', 'roti'], ['moong dal', 'dal'], ['boiled eggs', 'egg_boiled'],
+    ['masala dosa', 'masala_dosa'], ['dosa', 'dosa'], ['chicken curry', 'chicken_curry'], ['chicken', 'chicken_breast'],
+    ['a katori of dal', 'dal'], ['veg sabzi', 'veg_curry'], ['macher jhol', 'fish_curry'], ['doi', 'curd'],
+  ];
+  for (const [name, expected] of lookups) check(`"${name}" → ${expected}`, key(name) === expected, String(key(name)));
+  for (const name of ['brown rice', 'rajma chawal', 'butter chicken', 'egg curry', 'paneer bhurji', 'chole bhature']) {
+    check(`"${name}" is not guessed`, key(name) === null, String(key(name)));
+  }
+  const rice = food.findFood('rice');
+  let n = food.nutrientsFor(rice, food.toGrams(rice, 250, 'g').grams);
+  check('250 g cooked rice ≈ 325 kcal, 6.7 g protein', n.kcal === 325 && n.protein === 6.7, JSON.stringify(n));
+  check('2 rotis = 80 g', food.toGrams(food.findFood('roti'), 2, 'piece').grams === 80);
+  check('a glass of milk = 250 g', food.toGrams(food.findFood('milk'), 1, 'glass').grams === 250);
+  const curdBowl = food.toGrams(food.findFood('curd'), 1, 'bowl');
+  check('bowl of curd uses its katori size', curdBowl.grams === 150 && !curdBowl.assumption);
+  const cokeCup = food.toGrams(food.findFood('dal'), 1, 'tbsp');
+  check('generic size is flagged as an assumption', cokeCup.grams === 15 && /≈ 15 g/.test(cokeCup.assumption));
+  check('unknown piece size refused', food.toGrams(food.findFood('rice'), 1, 'piece') === null);
+
+  section('log_food');
+  const logFood = tool('log_food');
+  const mealsToday = () => db.getMealLogsByDate(TODAY);
+  const logged = await logFood.run({ items: [{ name: 'rice', amount: 250, unit: 'g' }, { name: 'roti', amount: 2, unit: 'piece' }, { name: 'dal', amount: 1, unit: 'katori' }], meal: 'lunch' });
+  let rows = await mealsToday();
+  check('three items saved with full nutrition', rows.length === 3 && rows.every((r) => r.calories > 0 && r.meal_type === 'lunch' && r.source === 'table'), rows.map((r) => r.meal_name).join(' | '));
+  check('totals add up', logged.output.total.kcal === rows.reduce((s, r) => s + r.calories, 0));
+  await settle();
+  check('daily protein total saved', Math.abs((await db.getDailyMetrics(TODAY)).protein_grams - rows.reduce((s, r) => s + r.protein_grams, 0)) < 0.01);
+  check('summary reads well', /^Logged lunch: .* kcal · .* g protein$/.test(logged.action.summary), logged.action.summary);
+
+  let rejected = '';
+  try { await logFood.run({ items: [{ name: 'egg', amount: 2 }, { name: 'rajma chawal', amount: 1, unit: 'plate' }] }); } catch (e) { rejected = e.message; }
+  check('unknown dish asks for an estimate and logs nothing', /Not in the food table: rajma chawal/.test(rejected) && (await mealsToday()).length === 3, rejected);
+
+  const estimated = await logFood.run({ items: [{ name: 'egg', amount: 2 }, { name: 'rajma chawal', amount: 1, unit: 'plate', estimate: { kcal: 480, protein_g: 16, carbs_g: 80, fat_g: 9 } }], meal: 'dinner' });
+  rows = await mealsToday();
+  const rajma = rows.find((r) => /rajma/i.test(r.meal_name));
+  check('estimate saved and marked', rajma && rajma.source === 'estimate' && rajma.calories === 480 && /estimated/.test(rajma.meal_name));
+  check('2 eggs from the table = 100 g', rows.some((r) => r.source === 'table' && r.grams === 100 && /Egg/.test(r.meal_name)));
+  await estimated.action.undo();
+  check('undo removes both items', (await mealsToday()).length === 3);
+  await logged.action.undo();
+  await settle();
+  check('undo clears lunch and the protein total', (await mealsToday()).length === 0 && (await db.getDailyMetrics(TODAY)).protein_grams === 0);
+
+  let tooBig = '';
+  try { await logFood.run({ items: [{ name: 'rice', amount: 25, unit: 'kg' }] }); } catch (e) { tooBig = e.message; }
+  check('silly amounts refused', /looks wrong/.test(tooBig), tooBig);
+  check('meal picked from the time of day', tool('log_food') && ['breakfast', 'lunch', 'snack', 'dinner'].includes(req('services/agent/tools.js').mealForTime(new Date().getHours())));
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

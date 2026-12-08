@@ -418,6 +418,24 @@ export async function initializeDatabase() {
     }
   }
 
+  // Migration: full nutrition for meals logged from chat (older entries hold name + protein only).
+  const mealColumns = [
+    'grams REAL',
+    'calories REAL',
+    'carbs_grams REAL',
+    'fat_grams REAL',
+    'fibre_grams REAL',
+    'meal_type TEXT',
+    'source TEXT',
+  ];
+  for (const column of mealColumns) {
+    try {
+      await database.runAsync(`ALTER TABLE MealLog ADD COLUMN ${column}`);
+    } catch {
+      // Column already exists — safe to ignore
+    }
+  }
+
   const existingProfile = await database.getFirstAsync<{ id: number }>('SELECT id FROM UserProfile WHERE id = 1 LIMIT 1');
 
   if (!existingProfile) {
@@ -605,26 +623,64 @@ export async function getWeeklyMetrics() {
 
 // --- MealLog ---
 
+export type MealType = 'breakfast' | 'lunch' | 'snack' | 'dinner';
+
 export type MealLogEntry = {
   id: number;
   meal_name: string;
   protein_grams: number;
   logged_at: string;
   date: string;
+  /** The rest is only set for meals logged from chat. */
+  grams?: number | null;
+  calories?: number | null;
+  carbs_grams?: number | null;
+  fat_grams?: number | null;
+  fibre_grams?: number | null;
+  meal_type?: MealType | null;
+  /** 'table' (USDA food table), 'estimate' (AI estimate) or null (typed in by hand). */
+  source?: string | null;
 };
 
+export type MealDetails = {
+  grams?: number | null;
+  calories?: number;
+  carbsGrams?: number;
+  fatGrams?: number;
+  fibreGrams?: number;
+  mealType?: MealType;
+  source?: 'table' | 'estimate';
+};
+
+/** Returns the new entry's id (so it can be undone). */
 export async function insertMealLog(
   mealName: string,
   proteinGrams: number,
-  date?: string
-): Promise<void> {
+  date?: string,
+  details: MealDetails = {},
+): Promise<number> {
   const db = await getDatabase();
   const dateKey = date ?? getTodayDateKey();
   const loggedAt = new Date().toISOString();
-  await db.runAsync(
-    `INSERT INTO MealLog (meal_name, protein_grams, logged_at, date) VALUES (?, ?, ?, ?)`,
-    [mealName, proteinGrams, loggedAt, dateKey]
+  const result = await db.runAsync(
+    `INSERT INTO MealLog
+       (meal_name, protein_grams, logged_at, date, grams, calories, carbs_grams, fat_grams, fibre_grams, meal_type, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      mealName,
+      proteinGrams,
+      loggedAt,
+      dateKey,
+      details.grams ?? null,
+      details.calories ?? null,
+      details.carbsGrams ?? null,
+      details.fatGrams ?? null,
+      details.fibreGrams ?? null,
+      details.mealType ?? null,
+      details.source ?? null,
+    ],
   );
+  return result.lastInsertRowId;
 }
 
 export async function getMealLogsByDate(date?: string): Promise<MealLogEntry[]> {

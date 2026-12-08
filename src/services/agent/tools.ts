@@ -14,16 +14,21 @@ import {
   repeatOf,
 } from '../../utils/routineSchedule';
 import {
+  deleteMealLog,
   deleteSleepLog,
   getDailyMetrics,
   getMealLogsByDate,
   getMeditationHistory,
   getProteinHistory,
   getTotalSleepByDate,
+  insertMealLog,
   insertSleepLog,
   saveUserMemories,
   updateTodayMetrics,
+  type MealType,
 } from '../offlineDatabase';
+import { describeAmount, findFood, nutrientsFor, toGrams } from '../nutrition/foodLookup';
+import { FOOD_UNITS, type FoodUnit } from '../nutrition/types';
 import { cancelReminders, scheduleTaskReminders } from '../reminders';
 import { getStepTrackerState } from '../stepTracker';
 
@@ -210,8 +215,9 @@ const getDay: AgentTool = {
         date: day,
         day: dayLabel(day),
         tasks,
-        meals: meals.map((m) => ({ name: m.meal_name, protein_g: m.protein_grams })),
+        meals: meals.map((m) => ({ name: m.meal_name, meal: m.meal_type ?? null, kcal: m.calories ?? null, protein_g: m.protein_grams })),
         protein_g: Math.round(meals.reduce((sum, m) => sum + m.protein_grams, 0) * 10) / 10,
+        calories_eaten: Math.round(meals.reduce((sum, m) => sum + (m.calories ?? 0), 0)),
         sleep_hours: sleepHours,
         steps: live ? tracker.steps : (saved?.steps ?? null),
         calories_burned: live ? tracker.calories : (saved?.calories_burnt ?? null),
@@ -579,4 +585,188 @@ const remember: AgentTool = {
   },
 };
 
-export const AGENT_TOOLS: AgentTool[] = [getDay, getHistory, addTask, updateTask, logSleep, setGoal, remember];
+// ─── Food ─────────────────────────────────────────────────────────────────────
+
+const MEALS: readonly MealType[] = ['breakfast', 'lunch', 'snack', 'dinner'];
+const MAX_FOOD_ITEMS = 8;
+
+/** The meal a time of day most likely is. */
+export function mealForTime(hours: number): MealType {
+  if (hours < 11) return 'breakfast';
+  if (hours < 16) return 'lunch';
+  if (hours < 19) return 'snack';
+  return 'dinner';
+}
+
+type PlannedItem = {
+  label: string;
+  /** For the chat card: "White rice 250 g", "Roti ×2". */
+  short: string;
+  grams: number | null;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fibre: number;
+  source: 'table' | 'estimate';
+  assumption?: string;
+};
+
+/** Saves today's protein total (as the Dashboard does) so daily history stays right. */
+async function syncProteinTotal(dateKey: string) {
+  const meals = await getMealLogsByDate(dateKey);
+  await updateTodayMetrics({ date: dateKey, protein_grams: meals.reduce((sum, m) => sum + m.protein_grams, 0) });
+  return meals;
+}
+
+const logFood: AgentTool = {
+  name: 'log_food',
+  description:
+    'Log food or drink the user had. Give each item\'s simple name, amount and unit as they said it; the app looks it up and works out calories and protein. Do not calculate nutrition yourself unless the result asks for an estimate.',
+  parameters: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Simple food name, e.g. rice, roti, dal, egg, milk' },
+            amount: { type: 'number', description: 'How many / how much; default 1' },
+            unit: { type: 'string', enum: [...FOOD_UNITS], description: 'piece for countable items like rotis or eggs' },
+            estimate: {
+              type: 'object',
+              description: 'Only when the tool asks: your estimate for the whole amount',
+              properties: {
+                kcal: { type: 'number' },
+                protein_g: { type: 'number' },
+                carbs_g: { type: 'number' },
+                fat_g: { type: 'number' },
+              },
+            },
+          },
+          required: ['name'],
+        },
+      },
+      meal: { type: 'string', enum: [...MEALS], description: 'Default: from the time of day' },
+      date: { type: 'string', description: 'YYYY-MM-DD; default today' },
+    },
+    required: ['items'],
+  },
+  changesData: true,
+  run: async (args) => {
+    const items = args.items;
+    if (!Array.isArray(items) || items.length === 0) throw new ToolInputError('"items" must list at least one food.');
+    if (items.length > MAX_FOOD_ITEMS) throw new ToolInputError(`Log at most ${MAX_FOOD_ITEMS} items at a time.`);
+    const day = date(args, 'date') ?? today();
+    const meal = choice(args, 'meal', MEALS) ?? mealForTime(new Date().getHours());
+
+    // Work everything out first: nothing is saved unless every item can be.
+    const planned: PlannedItem[] = [];
+    const needEstimate: string[] = [];
+    for (const [index, raw] of items.entries()) {
+      if (!raw || typeof raw !== 'object') throw new ToolInputError(`Item ${index + 1} must be an object.`);
+      const item = raw as Record<string, unknown>;
+      const name = text(item, 'name', 80, true)!;
+      const amount = number(item, 'amount', 0.1, 5000) ?? 1;
+      const food = findFood(name);
+      const unit: FoodUnit = choice(item, 'unit', FOOD_UNITS) ?? (food?.portions.piece ? 'piece' : 'serving');
+
+      if (food) {
+        const resolved = toGrams(food, amount, unit);
+        if (!resolved) {
+          throw new ToolInputError(`I don't know the size of 1 ${unit} of ${food.name}. Give the amount in g or ml.`);
+        }
+        if (resolved.grams < 1 || resolved.grams > 3000) {
+          throw new ToolInputError(`${describeAmount(amount, unit)} of ${food.name} is ${Math.round(resolved.grams)} g, which looks wrong. Check the amount.`);
+        }
+        const n = nutrientsFor(food, resolved.grams);
+        planned.push({
+          label: `${food.name} (${unit === 'g' || unit === 'ml' ? describeAmount(amount, unit) : `${describeAmount(amount, unit)}, ${Math.round(resolved.grams)} g`})`,
+          short: `${food.name.split(/,| \(| \//)[0]} ${describeAmount(amount, unit)}`,
+          grams: Math.round(resolved.grams),
+          ...n,
+          source: 'table',
+          assumption: resolved.assumption,
+        });
+        continue;
+      }
+
+      const estimate = item.estimate;
+      if (!estimate || typeof estimate !== 'object') {
+        needEstimate.push(name);
+        continue;
+      }
+      const e = estimate as Record<string, unknown>;
+      planned.push({
+        label: `${name} (${describeAmount(amount, unit)}, estimated)`,
+        short: `${name} ${describeAmount(amount, unit)} (est.)`,
+        grams: unit === 'g' ? amount : unit === 'ml' ? amount : null,
+        kcal: Math.round(number(e, 'kcal', 0, 3000, true)!),
+        protein: Math.round(number(e, 'protein_g', 0, 200, true)! * 10) / 10,
+        carbs: Math.round((number(e, 'carbs_g', 0, 500) ?? 0) * 10) / 10,
+        fat: Math.round((number(e, 'fat_g', 0, 300) ?? 0) * 10) / 10,
+        fibre: 0,
+        source: 'estimate',
+      });
+    }
+    if (needEstimate.length > 0) {
+      throw new ToolInputError(
+        `Not in the food table: ${needEstimate.join(', ')}. Call log_food again with all items, adding "estimate" (kcal, protein_g, carbs_g, fat_g for the whole amount) to those ones.`,
+      );
+    }
+
+    const ids: number[] = [];
+    for (const item of planned) {
+      ids.push(
+        await insertMealLog(item.label, item.protein, day, {
+          grams: item.grams,
+          calories: item.kcal,
+          carbsGrams: item.carbs,
+          fatGrams: item.fat,
+          fibreGrams: item.fibre,
+          mealType: meal,
+          source: item.source,
+        }),
+      );
+    }
+    const dayMeals = await syncProteinTotal(day);
+
+    const total = planned.reduce(
+      (sum, item) => ({ kcal: sum.kcal + item.kcal, protein: sum.protein + item.protein }),
+      { kcal: 0, protein: 0 },
+    );
+    const proteinGoal = useUserStore.getState().user?.proteinGoal || null;
+    const shortNames = planned.map((item) => item.short).join(' + ');
+
+    return {
+      output: {
+        logged: planned.map((item) => ({
+          item: item.label,
+          kcal: item.kcal,
+          protein_g: item.protein,
+          carbs_g: item.carbs,
+          fat_g: item.fat,
+          source: item.source === 'table' ? 'USDA food table' : 'your estimate',
+          assumed: item.assumption,
+        })),
+        meal,
+        total: { kcal: total.kcal, protein_g: Math.round(total.protein * 10) / 10 },
+        day_so_far: {
+          kcal_eaten: Math.round(dayMeals.reduce((sum, m) => sum + (m.calories ?? 0), 0)),
+          protein_g: Math.round(dayMeals.reduce((sum, m) => sum + m.protein_grams, 0) * 10) / 10,
+          protein_goal_g: proteinGoal,
+        },
+      },
+      action: {
+        summary: `Logged ${meal}: ${shortNames} · ${total.kcal} kcal · ${Math.round(total.protein * 10) / 10} g protein`,
+        undo: async () => {
+          for (const id of ids) await deleteMealLog(id);
+          await syncProteinTotal(day);
+        },
+      },
+    };
+  },
+};
+
+export const AGENT_TOOLS: AgentTool[] = [getDay, getHistory, addTask, updateTask, logSleep, logFood, setGoal, remember];

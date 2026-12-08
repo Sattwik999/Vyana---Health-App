@@ -33,11 +33,11 @@ The app is designed with an **Indian-first** approach — the AI assistant under
 |---------|-------------|
 | 📊 **Smart Dashboard** | Time-based dynamic UI (morning/noon/evening/night), analog clock, weather widget with AQI & rain probability, progress-ring metric cards |
 | 🚶 **Step Tracking** | Android Health Connect totals (de-duplicated across apps) every 15 seconds, plus live steps from the phone's step sensor between Health Connect syncs |
-| 🤖 **AI Health Assistant** | Context-aware chatbot powered by gpt-oss (via Groq) that reads your local data to give personalized advice, with Whisper voice input |
+| 🤖 **AI Health Assistant** | Context-aware chatbot powered by gpt-oss (via Groq) that reads your local data to give personalized advice, with Whisper voice input. It can also act: schedule tasks and repeating reminders, tick things off, log food and sleep, change goals and remember facts, each with Undo |
 | 🧘 **Guided Meditation** | Timed breathing sessions (4-4-6 cycle), ambient OM audio, animated pulsing orb, post-session mood logging |
 | 🧘‍♀️ **Yoga Room** | Age/weight-based yoga plan generator with pose-by-pose timer, 3 focus modes (flexibility/strength/relaxation) |
 | 💪 **Gym & Workouts** | Exercise catalog, custom workout plan creation, saved workout routines, pre-built plans |
-| 🍽️ **Nutrition Tracking** | Meal logging with protein/calorie tracking, daily summaries, goal progress |
+| 🍽️ **Nutrition Tracking** | Say what you ate in chat ("250 g rice and 2 rotis"): calories, protein, carbs and fat are worked out on the phone from a 105-food table with Indian names and portions; dishes not in the table are logged as AI estimates |
 | 😴 **Sleep Tracking** | Manual sleep logging with daily totals and goal tracking |
 | ✅ **Daily Routines** | Task management with morning/afternoon/evening categories, drag-and-drop reordering |
 | ⏱️ **Pomodoro Timer** | Built-in focus timer for productivity |
@@ -220,6 +220,12 @@ Full native integration with Android's Health Connect SDK:
 
 ### Model Fallback Strategy
 The AI service tries Groq's **gpt-oss-120b** first, then **gpt-oss-20b**. Each model has its own rate limit, so a 429 moves straight to the next model, and a 503 is retried once. If `EXPO_PUBLIC_HF_API_KEY` is also set, Hugging Face's Llama models are tried last. Only recent chat history is sent, to stay under Groq's free-tier limit of 8K tokens per minute.
+
+### Chat Agent
+The chat can act in the app through tools that run on the phone (`src/services/agent`): `get_day`, `get_history`, `add_task`, `update_task`, `log_sleep`, `log_food`, `set_goal` and `remember`. Changes happen straight away and each one shows in the chat with **Undo**. Tools check every input, block duplicate tasks, and allow at most 5 changes per message. Run the offline tests with `sh tests/run-agent.sh`.
+
+### Food Data
+When you log food in chat, the AI only reads your sentence; the numbers come from `src/data/foodTable.ts`, so the same input always gives the same result. Nutrition per 100 g is from **USDA FoodData Central** (public domain, CC0): U.S. Department of Agriculture, Agricultural Research Service, FoodData Central, [fdc.nal.usda.gov](https://fdc.nal.usda.gov). Indian names and portion sizes (roti, katori, plate…) are Vyana's own approximations. To rebuild the table, download the SR Legacy and FNDDS CSV files from FoodData Central and run `python3 -I scripts/food-table/build_food_table.py <usda-dir> src/data/foodTable.ts`.
 
 ---
 

@@ -71,13 +71,15 @@ export async function getAIContextContext() {
   let proteinSection = 'No meals logged today.';
   if (mealLogs.length > 0) {
     const totalProtein = mealLogs.reduce((sum, m) => sum + (m.protein_grams ?? 0), 0);
+    const caloriesEaten = Math.round(mealLogs.reduce((sum, m) => sum + (m.calories ?? 0), 0));
     const mealList = mealLogs
-      .map((m) => `  - ${m.meal_name}: ${m.protein_grams}g protein`)
+      .map((m) => `  - ${m.meal_type ? `${m.meal_type}: ` : ''}${m.meal_name}: ${m.protein_grams}g protein${m.calories ? `, ${Math.round(m.calories)} kcal` : ''}`)
       .join('\n');
     const goalText = profile?.proteinGoal
-      ? ` (goal: ${profile.proteinGoal}g, ${totalProtein >= profile.proteinGoal ? 'met ✓' : `${profile.proteinGoal - totalProtein}g remaining`})`
+      ? ` (goal: ${profile.proteinGoal}g, ${totalProtein >= profile.proteinGoal ? 'met ✓' : `${Math.round((profile.proteinGoal - totalProtein) * 10) / 10}g remaining`})`
       : '';
-    proteinSection = `Total protein today: ${totalProtein.toFixed(1)}g${goalText}\nMeals logged:\n${mealList}`;
+    const caloriesText = caloriesEaten > 0 ? `\nCalories eaten today (logged food): ${caloriesEaten} kcal` : '';
+    proteinSection = `Total protein today: ${totalProtein.toFixed(1)}g${goalText}${caloriesText}\nMeals logged:\n${mealList}`;
   }
 
   // ─── Today's Sleep Data ────────────────────────────────────────────────────
