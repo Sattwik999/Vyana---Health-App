@@ -1,4 +1,4 @@
-import { MealEntry, MeditationEntry, RoutineTask, WorkoutEntry } from '../types/models';
+import { MealEntry, MeditationEntry, RoutineTask } from '../types/models';
 
 export const motivationalQuotes = [
   'Consistency beats intensity when you show up every day.',
@@ -35,29 +35,6 @@ export const weeklyProtein = {
 };
 
 export const seedRoutineTasks: RoutineTask[] = [];
-
-export const seedWorkouts: WorkoutEntry[] = [
-  {
-    id: 'workout-1',
-    workoutType: 'push',
-    exerciseName: 'Bench Press',
-    sets: 3,
-    reps: 8,
-    weight: 70,
-    notes: 'Controlled tempo, focus on full range.',
-    date: '2026-05-27',
-  },
-  {
-    id: 'workout-2',
-    workoutType: 'push',
-    exerciseName: 'Incline Dumbbell Press',
-    sets: 3,
-    reps: 10,
-    weight: 26,
-    notes: 'Keep shoulders packed.',
-    date: '2026-05-25',
-  },
-];
 
 export const seedMeals: MealEntry[] = [
   {
