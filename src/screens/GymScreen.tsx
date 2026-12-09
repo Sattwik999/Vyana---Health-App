@@ -4,6 +4,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useMemo, useState, useRef, type ComponentProps } from 'react';
 import {
   Alert,
+  AppState,
   Image,
   Modal,
   Pressable,
@@ -20,6 +21,7 @@ import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
 import { toLocalDateKey } from '../utils/date';
 import { getExerciseDetail } from '../data/exerciseDetails';
+import { getStoredJson, setStoredJson } from '../services/offlineDatabase';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
 import { useSavedWorkoutStore } from '../store/useSavedWorkoutStore';
@@ -81,6 +83,38 @@ const defaultSettings: WorkoutSettings = {
   autoRestTimer: false,
 };
 
+// The workout in progress and the Gym settings are saved on the phone, so closing the app
+// (or Android closing it in the background) doesn't lose them.
+const ACTIVE_WORKOUT_KEY = 'gym.activeWorkout';
+const GYM_SETTINGS_KEY = 'gym.settings';
+
+type ActiveWorkoutSnapshot = {
+  /** When the workout started (ms); the timer counts from here. */
+  startedAt: number;
+  exercises: WorkoutExerciseState[];
+  minimized: boolean;
+};
+
+/** The saved workout in progress, if it can be read back. */
+function readActiveWorkout(value: unknown): ActiveWorkoutSnapshot | null {
+  if (!value || typeof value !== 'object') return null;
+  const saved = value as Partial<ActiveWorkoutSnapshot>;
+  if (typeof saved.startedAt !== 'number' || !Array.isArray(saved.exercises)) return null;
+  const readable = saved.exercises.every(
+    (exercise) => typeof exercise?.id === 'string' && typeof exercise.template?.name === 'string' && Array.isArray(exercise.sets),
+  );
+  return readable ? { startedAt: saved.startedAt, exercises: saved.exercises, minimized: Boolean(saved.minimized) } : null;
+}
+
+function readSettings(value: unknown): WorkoutSettings | null {
+  if (!value || typeof value !== 'object') return null;
+  const saved = value as Partial<WorkoutSettings>;
+  if (typeof saved.defaultSetCount !== 'number' || typeof saved.defaultReps !== 'number') return null;
+  return { defaultSetCount: saved.defaultSetCount, defaultReps: saved.defaultReps, autoRestTimer: Boolean(saved.autoRestTimer) };
+}
+
+const warnNotSaved = (error: unknown) => console.warn('Could not save the workout in progress', error);
+
 export function GymScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const workouts = useWorkoutStore((state) => state.workouts);
@@ -107,18 +141,77 @@ export function GymScreen() {
   // Keep timerHours/timerMinutes as source of truth for countdown; no seeker state.
   const [countdownSeconds, setCountdownSeconds] = useState<number>(0);
   const [countdownActive, setCountdownActive] = useState(false);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
 
+  // Counted from the start time rather than tick by tick, so it stays right after the app
+  // was in the background or closed.
   useEffect(() => {
-    if (!sessionActive) {
+    if (!sessionActive || startedAt === null) {
       return undefined;
     }
 
-    const timer = setInterval(() => {
-      setElapsedSeconds((current) => current + 1);
-    }, 1000);
+    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
 
     return () => clearInterval(timer);
-  }, [sessionActive]);
+  }, [sessionActive, startedAt]);
+
+  // ── Saving the workout in progress ──
+  // Saving starts only after the saved copy was read, so an empty screen can't overwrite it.
+  const restoredRef = useRef(false);
+  const sessionActiveRef = useRef(sessionActive);
+  sessionActiveRef.current = sessionActive;
+  const snapshotRef = useRef<ActiveWorkoutSnapshot | null>(null);
+  snapshotRef.current = sessionActive && startedAt !== null ? { startedAt, exercises, minimized: isMinimized } : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getStoredJson<unknown>(ACTIVE_WORKOUT_KEY), getStoredJson<unknown>(GYM_SETTINGS_KEY)])
+      .then(([active, storedSettings]) => {
+        if (cancelled) return;
+        const savedSettings = readSettings(storedSettings);
+        if (savedSettings) setSettings(savedSettings);
+        const saved = readActiveWorkout(active);
+        // Don't replace a workout the user started while this was loading.
+        if (saved && !sessionActiveRef.current) {
+          setExercises(saved.exercises);
+          setStartedAt(saved.startedAt);
+          setIsMinimized(saved.minimized);
+          setSessionActive(true);
+        }
+      })
+      .catch((error) => console.warn('Could not restore the workout in progress', error))
+      .finally(() => {
+        if (!cancelled) restoredRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!restoredRef.current) return undefined;
+    const timer = setTimeout(() => {
+      setStoredJson(ACTIVE_WORKOUT_KEY, snapshotRef.current).catch(warnNotSaved);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [sessionActive, startedAt, exercises, isMinimized]);
+
+  // Save straight away when the app goes to the background, where Android may close it.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active' && restoredRef.current) {
+        setStoredJson(ACTIVE_WORKOUT_KEY, snapshotRef.current).catch(warnNotSaved);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    setStoredJson(GYM_SETTINGS_KEY, settings).catch((error) => console.warn('Could not save Gym settings', error));
+  }, [settings]);
 
   // const startWorkout = () => {
   //   setSessionActive(true);
@@ -139,6 +232,7 @@ export function GymScreen() {
   const startWorkout = () => {
   setSessionActive(true);
   setIsMinimized(false); // Add this line
+  setStartedAt(Date.now());
   setElapsedSeconds(0);
   setExercises([]);
   setPickerVisible(false);
@@ -148,6 +242,7 @@ export function GymScreen() {
 const resetWorkout = () => {
   setSessionActive(false);
   setIsMinimized(false); // Add this line
+  setStartedAt(null);
   setElapsedSeconds(0);
   setExercises([]);
   setPickerVisible(false);
@@ -156,8 +251,9 @@ const resetWorkout = () => {
   const finishWorkout = () => {
     const date = toLocalDateKey();
 
-    // Log all exercises to workout history
-    exercises.forEach((exercise) => {
+    // Log all exercises to workout history. Done when the user answers below, so a workout
+    // restored after the app closed during this question isn't logged twice.
+    const logHistory = () => exercises.forEach((exercise) => {
       const lastSet = [...exercise.sets].reverse().find((set) => set.weight || set.reps);
       const reps = Number(lastSet?.reps || exercise.sets[0]?.reps || settings.defaultReps || 0);
       const weight = Number(lastSet?.weight || exercise.sets[0]?.weight || 0);
@@ -182,11 +278,15 @@ const resetWorkout = () => {
         {
           text: 'No Thanks',
           style: 'cancel',
-          onPress: () => resetWorkout(),
+          onPress: () => {
+            logHistory();
+            resetWorkout();
+          },
         },
         {
           text: 'Save',
           onPress: () => {
+            logHistory();
             const defaultName = `Workout ${date}`;
             saveWorkoutSession(defaultName);
             resetWorkout();
@@ -310,7 +410,7 @@ const resetWorkout = () => {
 
     setExercises((current) => [...current, nextExercise]);
     setSessionActive(true);
-    setElapsedSeconds((current) => (current === 0 ? 1 : current));
+    setStartedAt((current) => current ?? Date.now());
   };
 
   const createCustomExercise = () => {
@@ -1147,7 +1247,7 @@ return (
                     setCountdownActive(true);
                     setTimerModalVisible(false);
                     setSessionActive(true);
-                    setElapsedSeconds((current) => (current === 0 ? 1 : current));
+                    setStartedAt((current) => current ?? Date.now());
                   }}
                 >
                   <Text style={styles.primaryButtonText}>Start</Text>

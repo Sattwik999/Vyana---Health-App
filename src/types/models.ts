@@ -30,6 +30,25 @@ export interface RoutineTask {
   reminderAt?: string;
 }
 
+/** One exercise in a saved workout session. */
+export type SavedExerciseEntry = {
+  name: string;
+  category: string;
+  sets: number;
+  reps: string;
+  weight: string;
+};
+
+/** A finished workout the user chose to save. */
+export type SavedWorkoutSession = {
+  id: string;
+  name: string;
+  exercises: SavedExerciseEntry[];
+  durationSeconds: number;
+  date: string;
+  totalVolume: number;
+};
+
 export interface WorkoutEntry {
   id: string;
   workoutType: WorkoutFocus | string;

@@ -375,6 +375,59 @@ const req = (p) => require(path.join(compiled, p));
   const thin = allExercises.filter((e) => getExerciseDetail(e.name).instructions.length < 3 || getExerciseDetail(e.name).tips.length < 1);
   check('every exercise has at least 3 steps and a tip', thin.length === 0, thin.map((e) => e.name).join(', '));
 
+  section('Workouts saved on the phone');
+  // Each check saves through a store, empties the store (like a fresh app start) and loads again.
+  const { useWorkoutStore, workoutWrites } = req('store/useWorkoutStore.js');
+  const { useSavedWorkoutStore, savedWorkoutWrites } = req('store/useSavedWorkoutStore.js');
+  const { useWorkoutPlanStore, workoutPlanWrites } = req('store/useWorkoutPlanStore.js');
+  const restartHistory = async () => { await workoutWrites.settled(); useWorkoutStore.setState({ workouts: [] }); await useWorkoutStore.getState().loadWorkouts(); return useWorkoutStore.getState().workouts; };
+  const restartSaved = async () => { await savedWorkoutWrites.settled(); useSavedWorkoutStore.setState({ savedWorkouts: [] }); await useSavedWorkoutStore.getState().loadSavedWorkouts(); return useSavedWorkoutStore.getState().savedWorkouts; };
+  const restartPlans = async () => { await workoutPlanWrites.settled(); useWorkoutPlanStore.setState({ customPlans: [], savedPlanIds: [] }); await useWorkoutPlanStore.getState().loadPlans(); return useWorkoutPlanStore.getState(); };
+
+  check('workout history starts empty, with no sample data', useWorkoutStore.getState().workouts.length === 0);
+  useWorkoutStore.getState().addWorkout({ id: 'w1', workoutType: 'chest', exerciseName: 'Barbell Bench Press', sets: 3, reps: 8, weight: 60, notes: '', date: TODAY });
+  useWorkoutStore.getState().addWorkout({ id: 'w2', workoutType: 'chest', exerciseName: 'Barbell Bench Press', sets: 3, reps: 8, weight: 62.5, notes: 'felt strong', date: TODAY });
+  let history = await restartHistory();
+  check('history survives a restart, newest first', history.length === 2 && history[0].id === 'w2' && history[0].weight === 62.5 && history[0].notes === 'felt strong', JSON.stringify(history));
+  useWorkoutStore.getState().deleteWorkout('w1');
+  history = await restartHistory();
+  check('deleted history stays deleted', history.map((w) => w.id).join() === 'w2');
+
+  const session = { id: 's1', name: 'Push day', exercises: [{ name: 'Barbell Bench Press', category: 'Chest', sets: 3, reps: '8', weight: '62.5' }], durationSeconds: 2700, date: TODAY, totalVolume: 1500 };
+  useSavedWorkoutStore.getState().addSavedWorkout(session);
+  let savedSessions = await restartSaved();
+  check('saved workouts survive a restart', require('util').isDeepStrictEqual(savedSessions, [session]), JSON.stringify(savedSessions));
+  rawDb.prepare(`INSERT INTO SavedWorkout (id, name, date, duration_seconds, total_volume, exercises, created_at) VALUES ('broken', 'x', ?, 1, 1, '{not json', '2000-01-01')`).run(TODAY);
+  savedSessions = await restartSaved();
+  check('an unreadable saved workout is skipped, not a crash', savedSessions.length === 1 && savedSessions[0].id === 's1');
+  useSavedWorkoutStore.getState().deleteSavedWorkout('s1');
+  useSavedWorkoutStore.getState().deleteSavedWorkout('broken');
+  check('deleted saved workouts stay deleted', (await restartSaved()).length === 0);
+
+  const myPlan = { ...curatedWorkoutPlans[0], id: 'custom-plan-1', name: 'My plan', isCustom: true };
+  useWorkoutPlanStore.getState().addCustomPlan(myPlan);
+  useWorkoutPlanStore.getState().updateCustomPlan('custom-plan-1', { name: 'My renamed plan' });
+  useWorkoutPlanStore.getState().saveCuratedPlan(curatedWorkoutPlans[0].id);
+  useWorkoutPlanStore.getState().saveCuratedPlan(curatedWorkoutPlans[0].id);
+  useWorkoutPlanStore.getState().saveCuratedPlan(curatedWorkoutPlans[1].id);
+  useWorkoutPlanStore.getState().unsaveCuratedPlan(curatedWorkoutPlans[1].id);
+  let plans = await restartPlans();
+  check('custom plans survive a restart, with edits', plans.customPlans.length === 1 && plans.customPlans[0].name === 'My renamed plan' && plans.customPlans[0].days.length === myPlan.days.length);
+  check('saved ready-made plans survive a restart, once each', plans.savedPlanIds.join() === curatedWorkoutPlans[0].id, plans.savedPlanIds.join());
+  check('My Routines lists both after a restart', plans.getMyRoutines().map((p) => p.id).join() === `custom-plan-1,${curatedWorkoutPlans[0].id}`);
+  plans.deleteCustomPlan('custom-plan-1');
+  plans.unsaveCuratedPlan(curatedWorkoutPlans[0].id);
+  plans = await restartPlans();
+  check('deleted and unsaved plans stay gone', plans.customPlans.length === 0 && plans.savedPlanIds.length === 0);
+
+  await db.setStoredJson('gym.activeWorkout', { startedAt: 1700000000000, exercises: [{ id: 'e1', template: { name: 'Squat' }, sets: [] }], minimized: true });
+  const active = await db.getStoredJson('gym.activeWorkout');
+  check('the workout in progress is saved and read back', active?.startedAt === 1700000000000 && active.exercises[0].template.name === 'Squat' && active.minimized === true);
+  await db.setStoredJson('gym.activeWorkout', null);
+  check('finishing a workout clears the saved one', (await db.getStoredJson('gym.activeWorkout')) === null);
+  rawDb.prepare(`INSERT OR REPLACE INTO KeyValue (key, value, updated_at) VALUES ('gym.settings', '{not json', 'x')`).run();
+  check('unreadable saved settings are ignored', (await db.getStoredJson('gym.settings')) === null);
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

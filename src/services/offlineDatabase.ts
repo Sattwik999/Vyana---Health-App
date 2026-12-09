@@ -229,7 +229,15 @@
 import * as SQLite from 'expo-sqlite';
 
 import { normalizeActivity, normalizeGoal } from '../constants/profileOptions';
-import type { RepeatRule, RoutinePeriod, RoutineTask } from '../types/models';
+import type { WorkoutPlan } from '../data/workoutPlans';
+import type {
+  RepeatRule,
+  RoutinePeriod,
+  RoutineTask,
+  SavedExerciseEntry,
+  SavedWorkoutSession,
+  WorkoutEntry,
+} from '../types/models';
 import { toLocalDateKey } from '../utils/date';
 
 export type UserProfileRow = {
@@ -391,6 +399,50 @@ export async function initializeDatabase() {
     CREATE TABLE IF NOT EXISTS UserMemory (
       key TEXT PRIMARY KEY NOT NULL,
       label TEXT NOT NULL,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- One row per exercise in a finished workout; the Gym shows the last one as "previous".
+    CREATE TABLE IF NOT EXISTS WorkoutLog (
+      id TEXT PRIMARY KEY NOT NULL,
+      workout_type TEXT NOT NULL,
+      exercise_name TEXT NOT NULL,
+      sets INTEGER NOT NULL,
+      reps REAL NOT NULL,
+      weight REAL NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS SavedWorkout (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      date TEXT NOT NULL,
+      duration_seconds INTEGER NOT NULL,
+      total_volume REAL NOT NULL,
+      exercises TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    -- Plans the user made, stored whole as JSON (days and exercises nest).
+    CREATE TABLE IF NOT EXISTS CustomWorkoutPlan (
+      id TEXT PRIMARY KEY NOT NULL,
+      plan TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- Ready-made plans the user saved to My Routines.
+    CREATE TABLE IF NOT EXISTS SavedWorkoutPlan (
+      plan_id TEXT PRIMARY KEY NOT NULL,
+      saved_at TEXT NOT NULL
+    );
+
+    -- Small app state saved as JSON: the workout in progress, Gym settings.
+    CREATE TABLE IF NOT EXISTS KeyValue (
+      key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -985,4 +1037,158 @@ export async function saveUserMemories(entries: UserMemoryEntry[]): Promise<void
       [entry.key, entry.label, value, now],
     );
   }
+}
+
+// --- Workouts ---
+// Finished exercises (history), saved workout sessions, custom plans, saved ready-made plans.
+
+type WorkoutLogRow = {
+  id: string;
+  workout_type: string;
+  exercise_name: string;
+  sets: number;
+  reps: number;
+  weight: number;
+  notes: string;
+  date: string;
+};
+
+/** Workout history, newest first. */
+export async function getWorkoutLogs(): Promise<WorkoutEntry[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<WorkoutLogRow>(`SELECT * FROM WorkoutLog ORDER BY created_at DESC, rowid DESC`);
+  return rows.map((row) => ({
+    id: row.id,
+    workoutType: row.workout_type,
+    exerciseName: row.exercise_name,
+    sets: row.sets,
+    reps: row.reps,
+    weight: row.weight,
+    notes: row.notes,
+    date: row.date,
+  }));
+}
+
+export async function upsertWorkoutLog(entry: WorkoutEntry): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO WorkoutLog (id, workout_type, exercise_name, sets, reps, weight, notes, date, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       workout_type = excluded.workout_type, exercise_name = excluded.exercise_name, sets = excluded.sets,
+       reps = excluded.reps, weight = excluded.weight, notes = excluded.notes, date = excluded.date`,
+    [entry.id, entry.workoutType, entry.exerciseName, entry.sets, entry.reps, entry.weight, entry.notes, entry.date, new Date().toISOString()],
+  );
+}
+
+export async function deleteWorkoutLog(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM WorkoutLog WHERE id = ?`, [id]);
+}
+
+function parseJson<T>(value: string | null | undefined): T | null {
+  if (!value) return null;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return null;
+  }
+}
+
+type SavedWorkoutRow = {
+  id: string;
+  name: string;
+  date: string;
+  duration_seconds: number;
+  total_volume: number;
+  exercises: string;
+};
+
+/** Saved workout sessions, newest first. Rows that can't be read are skipped. */
+export async function getSavedWorkouts(): Promise<SavedWorkoutSession[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<SavedWorkoutRow>(`SELECT * FROM SavedWorkout ORDER BY created_at DESC, rowid DESC`);
+  return rows.flatMap((row) => {
+    const exercises = parseJson<SavedExerciseEntry[]>(row.exercises);
+    if (!Array.isArray(exercises)) return [];
+    return [{ id: row.id, name: row.name, date: row.date, durationSeconds: row.duration_seconds, totalVolume: row.total_volume, exercises }];
+  });
+}
+
+export async function insertSavedWorkout(workout: SavedWorkoutSession): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT OR REPLACE INTO SavedWorkout (id, name, date, duration_seconds, total_volume, exercises, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [workout.id, workout.name, workout.date, workout.durationSeconds, workout.totalVolume, JSON.stringify(workout.exercises), new Date().toISOString()],
+  );
+}
+
+export async function deleteSavedWorkout(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM SavedWorkout WHERE id = ?`, [id]);
+}
+
+/** Plans the user made, newest first. Rows that can't be read are skipped. */
+export async function getCustomWorkoutPlans(): Promise<WorkoutPlan[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ plan: string }>(`SELECT plan FROM CustomWorkoutPlan ORDER BY created_at DESC, rowid DESC`);
+  return rows.flatMap((row) => {
+    const plan = parseJson<WorkoutPlan>(row.plan);
+    return plan && typeof plan.id === 'string' && Array.isArray(plan.days) ? [plan] : [];
+  });
+}
+
+export async function upsertCustomWorkoutPlan(plan: WorkoutPlan): Promise<void> {
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO CustomWorkoutPlan (id, plan, created_at, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET plan = excluded.plan, updated_at = excluded.updated_at`,
+    [plan.id, JSON.stringify(plan), now, now],
+  );
+}
+
+export async function deleteCustomWorkoutPlan(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`DELETE FROM CustomWorkoutPlan WHERE id = ?`, [id]);
+}
+
+/** Ids of ready-made plans saved to My Routines, in the order they were saved. */
+export async function getSavedPlanIds(): Promise<string[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ plan_id: string }>(`SELECT plan_id FROM SavedWorkoutPlan ORDER BY saved_at ASC, rowid ASC`);
+  return rows.map((row) => row.plan_id);
+}
+
+export async function setPlanSaved(planId: string, saved: boolean): Promise<void> {
+  const db = await getDatabase();
+  if (saved) {
+    await db.runAsync(`INSERT OR IGNORE INTO SavedWorkoutPlan (plan_id, saved_at) VALUES (?, ?)`, [planId, new Date().toISOString()]);
+  } else {
+    await db.runAsync(`DELETE FROM SavedWorkoutPlan WHERE plan_id = ?`, [planId]);
+  }
+}
+
+// --- Key-value app state ---
+
+/** A JSON value saved under a key, or null when there is none (or it can't be read). */
+export async function getStoredJson<T>(key: string): Promise<T | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(`SELECT value FROM KeyValue WHERE key = ?`, [key]);
+  return parseJson<T>(row?.value);
+}
+
+/** Saves a JSON value under a key; null removes it. */
+export async function setStoredJson(key: string, value: unknown): Promise<void> {
+  const db = await getDatabase();
+  if (value === null || value === undefined) {
+    await db.runAsync(`DELETE FROM KeyValue WHERE key = ?`, [key]);
+    return;
+  }
+  await db.runAsync(
+    `INSERT INTO KeyValue (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [key, JSON.stringify(value), new Date().toISOString()],
+  );
 }

@@ -22,6 +22,9 @@ import type { RootStackParamList } from './types';
 import { getUserProfile, initializeDatabase } from '../services/offlineDatabase';
 import { initChatTables } from '../services/chatHistoryService';
 import { useRoutineStore } from '../store/useRoutineStore';
+import { useSavedWorkoutStore } from '../store/useSavedWorkoutStore';
+import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
+import { useWorkoutStore } from '../store/useWorkoutStore';
 import { useUserStore } from '../store/useUserStore';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -38,8 +41,13 @@ export function AppNavigator() {
     const bootstrap = async () => {
       await initializeDatabase();
       await initChatTables();
-      // Load saved routine tasks before any screen shows them.
-      await useRoutineStore.getState().loadTasks();
+      // Load saved tasks and workouts before any screen shows them.
+      await Promise.all([
+        useRoutineStore.getState().loadTasks(),
+        useWorkoutStore.getState().loadWorkouts(),
+        useSavedWorkoutStore.getState().loadSavedWorkouts(),
+        useWorkoutPlanStore.getState().loadPlans(),
+      ]);
       const profile = await getUserProfile();
 
       if (!mounted) {
