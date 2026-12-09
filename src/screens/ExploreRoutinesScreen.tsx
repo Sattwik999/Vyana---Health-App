@@ -19,6 +19,7 @@ import {
   type PlanCategory,
   type WorkoutPlan,
 } from '../data/workoutPlans';
+import { planCoverImage } from '../data/planCovers';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
 
@@ -64,7 +65,7 @@ export function ExploreRoutinesScreen() {
         style={styles.planCard}
         onPress={() => navigation.navigate('WorkoutPlanDetail', { planId: item.id })}
       >
-        <Image source={{ uri: item.imageUrl }} style={styles.planImage} />
+        <Image source={planCoverImage(item.cover)} style={styles.planImage} />
         <View style={styles.planOverlay}>
           <View style={styles.topRow}>
             <View style={styles.badgeRow}>

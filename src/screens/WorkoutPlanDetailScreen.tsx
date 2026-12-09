@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 
+import { ExercisePoseImages, ExerciseThumb } from '../components/ExerciseArt';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
 import {
@@ -18,6 +19,7 @@ import {
   type ExerciseInPlan,
   type WorkoutPlan,
 } from '../data/workoutPlans';
+import { planCoverImage } from '../data/planCovers';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
 
@@ -82,7 +84,7 @@ export function WorkoutPlanDetailScreen() {
         onPress={() => setExpandedExercise(isExpanded ? null : item.id)}
       >
         <View style={styles.exerciseRow}>
-          <Image source={{ uri: item.imageUrl }} style={styles.exerciseImage} />
+          <ExerciseThumb name={item.name} size={56} color={colors.primary} icon="dumbbell" />
           <View style={styles.exerciseInfo}>
             <Text style={styles.exerciseName}>{item.name}</Text>
             <Text style={styles.exerciseMeta}>
@@ -104,6 +106,7 @@ export function WorkoutPlanDetailScreen() {
             {item.notes && (
               <Text style={styles.exerciseNotes}>{item.notes}</Text>
             )}
+            <ExercisePoseImages name={item.name} style={styles.poseImages} />
             <Text style={styles.instructionsTitle}>Instructions:</Text>
             {item.instructions.map((instruction, idx) => (
               <View key={idx} style={styles.instructionRow}>
@@ -145,7 +148,7 @@ export function WorkoutPlanDetailScreen() {
 
         {/* Plan Hero */}
         <View style={styles.heroCard}>
-          <Image source={{ uri: plan.imageUrl }} style={styles.heroImage} />
+          <Image source={planCoverImage(plan.cover)} style={styles.heroImage} />
           <View style={styles.heroOverlay}>
             <View style={styles.badgeRow}>
               <View style={styles.badge}>
@@ -369,11 +372,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
-  exerciseImage: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.sm,
-    backgroundColor: colors.card,
+  poseImages: {
+    marginBottom: spacing.md,
   },
   exerciseInfo: {
     flex: 1,

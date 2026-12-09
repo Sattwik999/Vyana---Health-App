@@ -23,6 +23,7 @@ import type {
   WorkoutDay,
   WorkoutPlan,
 } from '../data/workoutPlans';
+import { CUSTOM_PLAN_COVER } from '../data/planCovers';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
 import {
@@ -105,7 +106,6 @@ export function CreateWorkoutPlanScreen() {
       restSeconds: 90,
       muscleGroup: template.focus,
       equipment: template.equipment,
-      imageUrl: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
       instructions: [
         `Perform ${template.name} with proper form`,
         'Control the weight throughout the movement',
@@ -182,7 +182,7 @@ export function CreateWorkoutPlanScreen() {
       durationWeeks: Number(durationWeeks) || 8,
       daysPerWeek: days.length,
       days,
-      imageUrl: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600',
+      cover: CUSTOM_PLAN_COVER,
       source: 'Custom Plan',
       isCustom: true,
       createdAt: new Date().toISOString(),

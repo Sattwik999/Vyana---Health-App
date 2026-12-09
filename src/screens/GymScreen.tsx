@@ -15,10 +15,11 @@ import {
 import { Text, TextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ExercisePoseImages, ExerciseThumb } from '../components/ExerciseArt';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
 import { toLocalDateKey } from '../utils/date';
-import { getExerciseDetail, getExerciseImageSource, isSvgUrl } from '../data/exerciseDetails';
+import { getExerciseDetail } from '../data/exerciseDetails';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
 import { useSavedWorkoutStore } from '../store/useSavedWorkoutStore';
@@ -521,25 +522,18 @@ const resetWorkout = () => {
   const renderExerciseCard = (exercise: WorkoutExerciseState) => {
     const isExpanded = expandedExercises[exercise.id] === true; // Default collapsed
     const done = isExerciseDone(exercise);
-    const imageSource = getExerciseImageSource(exercise.template.name, exercise.template.category);
-    const imageUri = imageSource.uri;
-    const isSvg = imageUri ? isSvgUrl(imageUri) : false;
 
     return (
       <View key={exercise.id} style={styles.exerciseCard}>
         <View style={styles.exerciseHeader}>
           <View style={styles.exerciseHeaderLeft}>
-            {isSvg || !imageUri ? (
-              <View style={[styles.exerciseAvatar, { backgroundColor: `${categoryColors[exercise.template.category]}22` }]}>
-                <MaterialCommunityIcons name={categoryIcons[exercise.template.category]} size={20} color={categoryColors[exercise.template.category]} />
-              </View>
-            ) : (
-              <Image
-                source={imageSource}
-                style={styles.exerciseImage}
-                resizeMode="contain"
-              />
-            )}
+            <ExerciseThumb
+              name={exercise.template.name}
+              size={40}
+              borderRadius={10}
+              color={categoryColors[exercise.template.category]}
+              icon={categoryIcons[exercise.template.category]}
+            />
             <View style={styles.exerciseHeaderText}>
               <Text variant="titleMedium" style={styles.exerciseName}>
                 {exercise.template.name}
@@ -1022,28 +1016,16 @@ return (
               )}
               renderItem={({ item }) => {
                 const detail = getExerciseDetail(item.name);
-                const imageSource = getExerciseImageSource(item.name, item.category);
-                const imageUri = imageSource.uri;
-                const isSvg = imageUri ? isSvgUrl(imageUri) : false;
                 const isExpanded = expandedPickerExercise === item.id;
                 return (
                   <View style={styles.pickerCard}>
                     <View style={styles.pickerCardMain}>
-                      {isSvg || !imageUri ? (
-                        <View style={[styles.pickerThumb, { backgroundColor: `${categoryColors[item.category as WorkoutCategory] || colors.primary}15`, justifyContent: 'center', alignItems: 'center' }]}>
-                          <MaterialCommunityIcons
-                            name={categoryIcons[item.category as WorkoutCategory] || 'dumbbell'}
-                            size={24}
-                            color={categoryColors[item.category as WorkoutCategory] || colors.primary}
-                          />
-                        </View>
-                      ) : (
-                        <Image
-                          source={imageSource}
-                          style={styles.pickerThumb}
-                          resizeMode="contain"
-                        />
-                      )}
+                      <ExerciseThumb
+                        name={item.name}
+                        size={52}
+                        color={categoryColors[item.category as WorkoutCategory] || colors.primary}
+                        icon={categoryIcons[item.category as WorkoutCategory] || 'dumbbell'}
+                      />
                       <Pressable
                         style={styles.pickerTextBlock}
                         onPress={() => setExpandedPickerExercise(isExpanded ? null : item.id)}
@@ -1074,13 +1056,7 @@ return (
 
                     {isExpanded && (
                       <View style={styles.pickerDetailSection}>
-                        {!isSvg && imageUri ? (
-                          <Image
-                            source={imageSource}
-                            style={styles.pickerDetailImage}
-                            resizeMode="contain"
-                          />
-                        ) : null}
+                        <ExercisePoseImages name={item.name} style={styles.pickerDetailImages} />
                         <Text style={styles.pickerDetailTitle}>How to perform:</Text>
                         {detail.instructions.map((step, idx) => (
                           <View key={idx} style={styles.pickerInstructionRow}>
@@ -1674,19 +1650,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     flex: 1,
   },
-  exerciseAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  exerciseImage: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    backgroundColor: colors.card,
-  },
   exerciseHeaderText: {
     flex: 1,
   },
@@ -1968,12 +1931,6 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.sm,
   },
-  pickerThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.sm,
-    backgroundColor: colors.card,
-  },
   pickerTextBlock: {
     flex: 1,
     gap: 2,
@@ -2004,11 +1961,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.02)',
   },
-  pickerDetailImage: {
-    width: '100%',
-    height: 140,
-    borderRadius: radius.md,
-    backgroundColor: colors.card,
+  pickerDetailImages: {
     marginBottom: spacing.sm,
   },
   pickerDetailTitle: {

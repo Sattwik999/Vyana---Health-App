@@ -1,4 +1,5 @@
-// Offline tests for repeats, reminders, tools (against real SQLite) and the agent loop (scripted Groq).
+// Offline tests for repeats, reminders, tools (against real SQLite), the agent loop (scripted Groq)
+// and the bundled exercise drawings.
 // Run with sh tests/run-agent.sh
 const Module = require('module');
 const path = require('path');
@@ -37,7 +38,10 @@ const notifications = {
   cancelScheduledNotificationAsync: async (id) => { scheduled.delete(id); },
 };
 const origLoad = Module._load;
+const fs = require('fs');
 Module._load = function (req, ...rest) {
+  // Bundled images: Metro turns require('x.png') into an asset; here, a stub naming the file.
+  if (/\.(png|jpe?g)$/.test(req)) return { asset: req };
   if (req === 'expo-sqlite') return sqliteShim;
   if (req === 'expo-notifications') return notifications;
   if (req === 'react-native') return { AppState: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'android' }, Linking: {} };
@@ -326,6 +330,50 @@ const req = (p) => require(path.join(compiled, p));
   try { await logFood.run({ items: [{ name: 'rice', amount: 25, unit: 'kg' }] }); } catch (e) { tooBig = e.message; }
   check('silly amounts refused', /looks wrong/.test(tooBig), tooBig);
   check('meal picked from the time of day', tool('log_food') && ['breakfast', 'lunch', 'snack', 'dinner'].includes(req('services/agent/tools.js').mealForTime(new Date().getHours())));
+
+  section('Exercise pictures and steps');
+  const { EXERCISE_POSES } = req('data/exerciseImages.js');
+  const { getExercisePoses, getExerciseFigure, getExerciseDetail } = req('data/exerciseDetails.js');
+  const { EXERCISE_FIGURES } = req('data/exerciseFigures.js');
+  const { figureShapes } = req('utils/figureGeometry.js');
+  const { allExercises } = req('utils/exerciseCatalog.js');
+  const { curatedWorkoutPlans } = req('data/workoutPlans.js');
+  const { planCoverImage } = req('data/planCovers.js');
+  const catalogNames = new Set(allExercises.map((e) => e.name));
+  const planNames = new Set(curatedWorkoutPlans.flatMap((p) => p.days.flatMap((d) => d.exercises.map((e) => e.name))));
+  const unknown = Object.keys(EXERCISE_POSES).filter((n) => !catalogNames.has(n) && !planNames.has(n));
+  check('every drawing is mapped to a real exercise name', unknown.length === 0, unknown.join(', '));
+  const assetFile = (stub) => path.join(process.cwd(), 'src/data', stub.asset);
+  const isPng = (file) => fs.existsSync(file) && fs.readFileSync(file).subarray(1, 4).toString() === 'PNG';
+  const badFiles = Object.values(EXERCISE_POSES).flatMap((p) => [p.relaxed, p.contracted]).filter((s) => !isPng(assetFile(s)));
+  check('every drawing file is in assets/exercises', badFiles.length === 0, badFiles.map((s) => s.asset).join(', '));
+  const covered = allExercises.filter((e) => getExercisePoses(e.name)).length;
+  check('most catalog exercises have a drawing', covered >= 80, `${covered}/${allExercises.length}`);
+  check('names match loosely (case, hyphens)', getExercisePoses('PULL-UP') === getExercisePoses('Pull Up') && getExercisePoses('pull up') !== null);
+  check('no drawing gives null, not a wrong picture', getExercisePoses('Burpees') === null && getExercisePoses('An exercise the user made up') === null);
+  const allNames = [...catalogNames, ...planNames];
+  const pictureless = allNames.filter((n) => !getExercisePoses(n) && !getExerciseFigure(n));
+  check('every catalog and plan exercise has a drawing or a figure', pictureless.length === 0, pictureless.join(', '));
+  const unknownFigures = Object.keys(EXERCISE_FIGURES).filter((n) => !catalogNames.has(n) && !planNames.has(n));
+  check('every figure is for a real exercise name', unknownFigures.length === 0, unknownFigures.join(', '));
+  const doubled = Object.keys(EXERCISE_FIGURES).filter((n) => getExercisePoses(n));
+  check('no exercise has both a drawing and a figure', doubled.length === 0, doubled.join(', '));
+  const numbers = (shape) => Object.values(shape).flatMap((v) => (Array.isArray(v) ? v.flatMap((p) => [p.x, p.y]) : [v])).filter((v) => typeof v === 'number');
+  const broken = Object.entries(EXERCISE_FIGURES).filter(([, pair]) => [pair.relaxed, pair.contracted].some((pose) => {
+    const { shapes, box } = figureShapes(pose);
+    return shapes.length < 8 || ![...shapes.flatMap(numbers), box.x, box.y, box.w, box.h].every(Number.isFinite) || box.w <= 0 || box.h <= 0;
+  }));
+  check('every figure draws with valid numbers', broken.length === 0, broken.map(([n]) => n).join(', '));
+  const same = Object.entries(EXERCISE_FIGURES).filter(([, pair]) => JSON.stringify(figureShapes(pair.relaxed).shapes) === JSON.stringify(figureShapes(pair.contracted).shapes));
+  check('every figure shows two different positions', same.length === 0, same.map(([n]) => n).join(', '));
+  const badCovers = curatedWorkoutPlans.filter((p) => !fs.existsSync(assetFile(planCoverImage(p.cover))));
+  check('every plan cover is bundled', badCovers.length === 0, badCovers.map((p) => p.name).join(', '));
+  check('no plan or exercise links to the web', !JSON.stringify(curatedWorkoutPlans).includes('http'));
+  const fallback = getExerciseDetail('An exercise the user made up');
+  const generic = allExercises.filter((e) => getExerciseDetail(e.name) === fallback || getExerciseDetail(e.name).instructions[0] === fallback.instructions[0]);
+  check('every catalog exercise has its own steps', generic.length === 0, generic.map((e) => e.name).join(', '));
+  const thin = allExercises.filter((e) => getExerciseDetail(e.name).instructions.length < 3 || getExerciseDetail(e.name).tips.length < 1);
+  check('every exercise has at least 3 steps and a tip', thin.length === 0, thin.map((e) => e.name).join(', '));
 
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
