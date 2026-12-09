@@ -21,7 +21,6 @@ under the same CC BY-SA 4.0 license.
 | `dumbbell-fly-relaxed.png`, `dumbbell-fly-contracted.png` | 0056 Dumbbell Flys |
 | `dumbbell-fly-incline-relaxed.png`, `dumbbell-fly-incline-contracted.png` | 0062 Incline Dumbbell Fly's |
 | `push-up-relaxed.png`, `push-up-contracted.png` | 0077 Push Up: Body Weight |
-| `one-arm-dumbbell-shoulder-press-relaxed.png`, `one-arm-dumbbell-shoulder-press-contracted.png` | 0038 One Arm Dumbbell Shoulder Press |
 | `seated-military-press-relaxed.png`, `seated-military-press-contracted.png` | 0004 Seated Military Press |
 | `dumbbell-lateral-raise-relaxed.png`, `dumbbell-lateral-raise-contracted.png` | 0018 Lateral Dumbbell Raises |
 | `dumbbell-front-raise-relaxed.png`, `dumbbell-front-raise-contracted.png` | 0033 Front Dumbbell Raise |
@@ -89,3 +88,14 @@ under the same CC BY-SA 4.0 license.
 | `dumbbell-kickback-relaxed.png`, `dumbbell-kickback-contracted.png` | 0204 Triceps Kickback with Dumbbell |
 | `bench-dips-relaxed.png`, `bench-dips-contracted.png` | 0162 Bench Dips |
 | `triceps-dips-relaxed.png`, `triceps-dips-contracted.png` | 0172 Triceps Dips: Body Weight |
+
+These Everkinetic drawings are not in that repository; they come from **wger**
+(https://wger.de), which hosts them under
+[Creative Commons Attribution-ShareAlike 3.0](https://creativecommons.org/licenses/by-sa/3.0/),
+author Everkinetic. Changed the same way, and released under CC BY-SA 3.0.
+
+| File | wger exercise |
+|---|---|
+| `butterfly-machine-relaxed.png`, `butterfly-machine-contracted.png` | 135 Butterfly |
+| `dumbbell-shoulder-press-relaxed.png`, `dumbbell-shoulder-press-contracted.png` | 567 Shoulder Press, Dumbbells |
+| `chin-up-relaxed.png`, `chin-up-contracted.png` | 152 Chin Up |

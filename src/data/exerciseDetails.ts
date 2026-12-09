@@ -2,6 +2,7 @@
  * How to do each exercise in the picker (steps and tips, written for Vyana), and the drawings
  * shown with them.
  */
+import { EXERCISE_FIGURES, type FigurePair } from './exerciseFigures';
 import { EXERCISE_POSES, type ExercisePoses } from './exerciseImages';
 
 export type ExerciseDetail = {
@@ -21,6 +22,15 @@ const posesByName = new Map(
  */
 export function getExercisePoses(name: string): ExercisePoses | null {
   return posesByName.get(normalizeName(name)) ?? null;
+}
+
+const figuresByName = new Map(
+  Object.entries(EXERCISE_FIGURES).map(([name, figure]) => [normalizeName(name), figure]),
+);
+
+/** Vyana's own figure drawing, for exercises without a drawing. Null when there is neither. */
+export function getExerciseFigure(name: string): FigurePair | null {
+  return getExercisePoses(name) ? null : figuresByName.get(normalizeName(name)) ?? null;
 }
 
 const guide = (instructions: string[], tips: string[]): ExerciseDetail => ({ instructions, tips });

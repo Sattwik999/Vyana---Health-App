@@ -5,22 +5,26 @@ Builds the exercise drawings shown in the Gym screens:
   src/data/exerciseImages.ts                             (app exercise name -> drawings)
 
 The drawings are from Everkinetic (https://github.com/everkinetic/data), released by
-Greg Priday under CC BY-SA 4.0. The recoloured copies made here are under the same license.
+Greg Priday under CC BY-SA 4.0. A few Everkinetic drawings missing from that repo are taken
+from wger (https://wger.de), which hosts them under CC BY-SA 3.0. The recoloured copies made
+here are under the same licenses.
 
-Usage (needs ffmpeg on PATH):
+Usage (needs ffmpeg and curl on PATH; the wger drawings are downloaded):
   git clone --depth 1 https://github.com/everkinetic/data.git <dir>
   python3 -I scripts/exercise-images/build_exercise_images.py <dir>/dist .
 
 Each DRAWINGS entry gives: the Everkinetic id, a file name, and the app's exercise names it
 shows (from src/utils/exerciseCatalog.ts and src/data/workoutPlans.ts). Only map a name when
-the drawing shows that movement with that equipment; an exercise without a drawing shows its
-muscle-group icon instead, which is better than a misleading picture.
+the drawing shows that movement with that equipment. Exercises without a matching drawing get
+one of Vyana's own figure drawings instead (src/data/exerciseFigures.ts), which is better than a
+misleading picture.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 dist_dir, repo_dir = sys.argv[1], sys.argv[2]
 
@@ -40,7 +44,6 @@ DRAWINGS = [
     ('0077', 'push-up', ['Push Ups', 'Push-Up']),
 
     # ── Shoulders ──
-    ('0038', 'one-arm-dumbbell-shoulder-press', ['Dumbbell Shoulder Press']),
     ('0004', 'seated-military-press', ['Seated Barbell Shoulder Press', 'Overhead Press']),
     ('0018', 'dumbbell-lateral-raise', ['Dumbbell Lateral Raise', 'Lateral Raise']),
     ('0033', 'dumbbell-front-raise', ['Dumbbell Front Raise', 'Alternate Dumbbell Front Raise Neutral Grip']),
@@ -121,6 +124,18 @@ DRAWINGS = [
     ('0172', 'triceps-dips', ['Parallel Dip Bar']),
 ]
 
+# Everkinetic drawings that the Everkinetic repo lacks, as hosted by wger under CC BY-SA 3.0:
+# (wger exercise id, file slug, title, relaxed image URL, contracted image URL, app exercise names)
+WGER = 'https://wger.de/media/exercise-images'
+WGER_DRAWINGS = [
+    (135, 'butterfly-machine', 'Butterfly', f'{WGER}/98/Butterfly-machine-2.png', f'{WGER}/98/Butterfly-machine-1.png',
+     ['Pec Deck']),
+    (567, 'dumbbell-shoulder-press', 'Shoulder Press, Dumbbells', f'{WGER}/123/dumbbell-shoulder-press-large-1.png',
+     f'{WGER}/123/dumbbell-shoulder-press-large-2.png', ['Dumbbell Shoulder Press']),
+    (152, 'chin-up', 'Chin Up', f'{WGER}/152/6c1a7459-266d-491a-bd50-7cbaea2bc771.png',
+     f'{WGER}/152/b2c5a9f9-8beb-41f7-841c-9664d22a427e.png', ['Pull Up with a Supinated Grip']),
+]
+
 # Longest side in pixels. Shown at most ~140 dp tall, so this is sharp up to ~3x screens.
 SIZE = 400
 # Line colour (grey level) on a transparent background, and alpha levels kept (fewer = smaller PNG).
@@ -143,6 +158,12 @@ def check_spec():
             names.add(name)
         ids.add(ek_id)
         slugs.add(slug)
+    for _, slug, _, _, _, app_names in WGER_DRAWINGS:
+        assert slug not in slugs and re.fullmatch(r'[a-z0-9-]+', slug), f'bad or repeated slug {slug}'
+        for name in app_names:
+            assert name not in names, f'{name} mapped twice'
+            names.add(name)
+        slugs.add(slug)
 
 
 def pose_files(ek_id):
@@ -155,10 +176,11 @@ def pose_files(ek_id):
 
 
 def convert(src, dest):
-    """Black lines on white -> light lines on transparent, scaled to SIZE."""
+    """Black lines on white (or on transparent) -> light lines on transparent, scaled to SIZE."""
     scale = f"scale=w='if(gt(iw,ih),{SIZE},-2)':h='if(gt(iw,ih),-2,{SIZE})':flags=lanczos"
     graph = (
-        f'[0:v]format=gray,{scale},negate,'
+        '[0:v]format=rgba,split[img][base];[base]drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill[white];'
+        f'[white][img]overlay=format=auto,format=gray,{scale},negate,'
         f"lut=c0='trunc(val/{ALPHA_STEP})*{255 // (256 // ALPHA_STEP - 1)}',split[shape][alpha];"
         f'[shape]geq=lum={LINE_GREY}[ink];[ink][alpha]alphamerge,format=ya8[out]'
     )
@@ -184,6 +206,14 @@ def main():
             name = f'{slug}-{pose}.png'
             convert(src, os.path.join(out_dir, name))
             wanted.add(name)
+    with tempfile.TemporaryDirectory() as tmp:
+        for _, slug, _, relaxed_url, contracted_url, _ in WGER_DRAWINGS:
+            for url, pose in ((relaxed_url, 'relaxed'), (contracted_url, 'contracted')):
+                src = os.path.join(tmp, f'{slug}-{pose}.png')
+                subprocess.run(['curl', '-sfL', '--max-time', '60', '-o', src, url], check=True)
+                name = f'{slug}-{pose}.png'
+                convert(src, os.path.join(out_dir, name))
+                wanted.add(name)
     # Remove drawings from earlier builds that are no longer mapped (only files this script makes).
     for name in os.listdir(out_dir):
         if re.search(r'-(relaxed|contracted)\.png$', name) and name not in wanted:
@@ -192,23 +222,33 @@ def main():
     lines = [
         '// Generated by scripts/exercise-images/build_exercise_images.py. Do not edit by hand.',
         '// Drawings: Everkinetic (https://github.com/everkinetic/data) by Greg Priday, CC BY-SA 4.0,',
-        '// recoloured and resized for the app. See assets/exercises/CREDITS.md.',
+        '// a few via wger.de under CC BY-SA 3.0; recoloured and resized for the app.',
+        '// See assets/exercises/CREDITS.md.',
         "import type { ImageSourcePropType } from 'react-native';",
         '',
         '/** An exercise drawn with the target muscle relaxed (stretched) and contracted. */',
-        'export type ExercisePoses = { relaxed: ImageSourcePropType; contracted: ImageSourcePropType };',
+        'export type ExercisePoses = {',
+        '  relaxed: ImageSourcePropType;',
+        '  contracted: ImageSourcePropType;',
+        '  /** Shown under the drawings, as their license asks. */',
+        '  credit: string;',
+        '};',
         '',
     ]
-    for _, slug, _ in DRAWINGS:
+    all_drawings = [(slug, names, 'Everkinetic, CC BY-SA 4.0') for _, slug, names in DRAWINGS] + [
+        (d[1], d[5], 'Everkinetic via wger.de, CC BY-SA 3.0') for d in WGER_DRAWINGS
+    ]
+    for slug, _, credit in all_drawings:
         lines += [
             f'const {camel(slug)}: ExercisePoses = {{',
             f"  relaxed: require('../../assets/exercises/{slug}-relaxed.png'),",
             f"  contracted: require('../../assets/exercises/{slug}-contracted.png'),",
+            f'  credit: {json.dumps(credit)},',
             '};',
         ]
     lines += ['', '/** Drawings by the app\'s exercise names (catalog and workout plans). */']
     lines.append('export const EXERCISE_POSES: Record<string, ExercisePoses> = {')
-    for _, slug, app_names in DRAWINGS:
+    for slug, app_names, _ in all_drawings:
         for name in app_names:
             lines.append(f'  {json.dumps(name)}: {camel(slug)},')
     lines += ['};', '']
@@ -231,11 +271,24 @@ def main():
     ]
     for ek_id, slug, _ in DRAWINGS:
         credits.append(f'| `{slug}-relaxed.png`, `{slug}-contracted.png` | {ek_id} {catalog[ek_id]["title"]} |')
+    credits += [
+        '',
+        'These Everkinetic drawings are not in that repository; they come from **wger**',
+        '(https://wger.de), which hosts them under',
+        '[Creative Commons Attribution-ShareAlike 3.0](https://creativecommons.org/licenses/by-sa/3.0/),',
+        'author Everkinetic. Changed the same way, and released under CC BY-SA 3.0.',
+        '',
+        '| File | wger exercise |',
+        '|---|---|',
+    ]
+    for wger_id, slug, title, *_ in WGER_DRAWINGS:
+        credits.append(f'| `{slug}-relaxed.png`, `{slug}-contracted.png` | {wger_id} {title} |')
     with open(os.path.join(out_dir, 'CREDITS.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(credits) + '\n')
 
-    names = sum(len(n) for _, _, n in DRAWINGS)
-    print(f'{len(DRAWINGS)} drawings, {names} exercise names -> {out_dir}, {ts_path}')
+    count = len(all_drawings)
+    names = sum(len(n) for _, n, _ in all_drawings)
+    print(f'{count} drawings, {names} exercise names -> {out_dir}, {ts_path}')
 
 
 main()
