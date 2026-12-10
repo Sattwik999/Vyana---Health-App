@@ -18,6 +18,7 @@ export type RootStackParamList = {
   ExploreRoutines: undefined;
   CreateWorkoutPlan: undefined;
   WorkoutPlanDetail: { planId: string };
-  SavedWorkouts: undefined;
+  /** 'history' lists every finished workout; otherwise the ones the user saved. */
+  SavedWorkouts: { mode?: 'history' } | undefined;
   EditProfile: undefined;
 };

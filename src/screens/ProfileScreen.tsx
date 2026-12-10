@@ -11,7 +11,8 @@ import { colors, radius, spacing } from '../constants/theme';
 import { getUserProfile, getProteinHistory, type DailyProteinSummary } from '../services/offlineDatabase';
 import { useUserStore } from '../store/useUserStore';
 import { useStepTracker } from '../hooks/useStepTracker';
-import { useSavedWorkoutStore, type SavedWorkoutSession } from '../store/useSavedWorkoutStore';
+import type { SavedWorkoutSession } from '../store/useSavedWorkoutStore';
+import { useWorkoutStore } from '../store/useWorkoutStore';
 import type { RootStackParamList } from '../navigation/types';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -21,7 +22,8 @@ type NavProp = NativeStackNavigationProp<RootStackParamList>;
 export function ProfileScreen() {
   const navigation = useNavigation<NavProp>();
   const user = useUserStore((s) => s.user);
-  const savedWorkouts = useSavedWorkoutStore((s) => s.savedWorkouts);
+  // Every finished workout, not only the ones saved for reuse.
+  const savedWorkouts = useWorkoutStore((s) => s.sessions);
 
   const [profile, setProfile] = useState<any>(null);
   const [proteinHistory, setProteinHistory] = useState<DailyProteinSummary[]>([]);
@@ -168,7 +170,7 @@ export function ProfileScreen() {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Workout History</Text>
           {totalWorkouts > 0 && (
-            <Pressable onPress={() => navigation.navigate('SavedWorkouts')}>
+            <Pressable onPress={() => navigation.navigate('SavedWorkouts', { mode: 'history' })}>
               <Text style={styles.seeAllText}>See All</Text>
             </Pressable>
           )}

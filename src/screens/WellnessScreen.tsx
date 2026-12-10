@@ -811,7 +811,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   heroKicker: {
-    color: colors.secondary,
+    color: colors.primary,
     textTransform: 'uppercase',
     letterSpacing: 1,
     fontFamily: 'Poppins_600SemiBold',

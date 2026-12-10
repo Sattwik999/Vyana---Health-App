@@ -277,7 +277,8 @@ export function DashboardScreen() {
 //   const sleepProgress = toPercent(sleepHours, sleepGoal);
 const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const palette = ['#23469d', '#38BDF8', '#d499ba', '#A78BFA'];
+  // Light enough to read on the dark photo (at least about 7:1 contrast).
+  const palette = ['#60A5FA', '#38BDF8', '#d499ba', '#A78BFA'];
   
   const [stepsModalVisible, setStepsModalVisible] = useState(false);
   const [caloriesModalVisible, setCaloriesModalVisible] = useState(false);
@@ -510,7 +511,7 @@ const navigation = useNavigation<any>();
             <Text
               variant="titleMedium"
           style={[styles.quoteText, { fontSize: quoteFontSize, color: accentColor }]}
-          numberOfLines={1}
+          numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.72}
         >

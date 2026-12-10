@@ -368,7 +368,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   kicker: {
-    color: colors.secondary,
+    color: colors.primary,
     textTransform: 'uppercase',
     letterSpacing: 1,
     fontFamily: 'Poppins_600SemiBold',

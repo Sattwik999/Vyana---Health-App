@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
@@ -11,13 +11,21 @@ import {
   useSavedWorkoutStore,
   type SavedWorkoutSession,
 } from '../store/useSavedWorkoutStore';
+import { useWorkoutStore } from '../store/useWorkoutStore';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export function SavedWorkoutsScreen() {
   const navigation = useNavigation<NavProp>();
-  const savedWorkouts = useSavedWorkoutStore((s) => s.savedWorkouts);
-  const deleteSavedWorkout = useSavedWorkoutStore((s) => s.deleteSavedWorkout);
+  const route = useRoute<RouteProp<RootStackParamList, 'SavedWorkouts'>>();
+  // The same screen lists every finished workout (from Profile) or the saved ones (from the Gym).
+  const history = route.params?.mode === 'history';
+  const saved = useSavedWorkoutStore((s) => s.savedWorkouts);
+  const deleteSaved = useSavedWorkoutStore((s) => s.deleteSavedWorkout);
+  const sessions = useWorkoutStore((s) => s.sessions);
+  const deleteSession = useWorkoutStore((s) => s.deleteSession);
+  const savedWorkouts = history ? sessions : saved;
+  const deleteSavedWorkout = history ? deleteSession : deleteSaved;
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -30,7 +38,7 @@ export function SavedWorkoutsScreen() {
   const handleDelete = (workout: SavedWorkoutSession) => {
     Alert.alert(
       'Delete Workout',
-      `Remove "${workout.name}" from saved workouts?`,
+      history ? `Remove "${workout.name}" from your workout history?` : `Remove "${workout.name}" from saved workouts?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -53,7 +61,7 @@ export function SavedWorkoutsScreen() {
             <MaterialCommunityIcons name="arrow-left" size={24} color={colors.text} />
           </Pressable>
           <Text variant="titleLarge" style={styles.headerTitle}>
-            Saved Workouts
+            {history ? 'Workout History' : 'Saved Workouts'}
           </Text>
           <View style={{ width: 24 }} />
         </View>
@@ -64,10 +72,12 @@ export function SavedWorkoutsScreen() {
               <MaterialCommunityIcons name="bookmark-outline" size={48} color={colors.mutedText} />
             </View>
             <Text variant="titleMedium" style={styles.emptyTitle}>
-              No saved workouts yet
+              {history ? 'No finished workouts yet' : 'No saved workouts yet'}
             </Text>
             <Text variant="bodyMedium" style={styles.emptySubtitle}>
-              Finish a workout and tap Save to keep it here for future reference
+              {history
+                ? 'Workouts you finish in the Gym show up here'
+                : 'Finish a workout and tap Save to keep it here for future reference'}
             </Text>
           </View>
         ) : (
@@ -77,7 +87,7 @@ export function SavedWorkoutsScreen() {
                 <View style={styles.cardHeader}>
                   <View style={styles.cardTitleRow}>
                     <View style={styles.cardIcon}>
-                      <MaterialCommunityIcons name="bookmark-check" size={18} color={colors.primary} />
+                      <MaterialCommunityIcons name={history ? 'dumbbell' : 'bookmark-check'} size={18} color={colors.primary} />
                     </View>
                     <View style={styles.cardTitleInfo}>
                       <Text style={styles.cardName}>{workout.name}</Text>

@@ -2,6 +2,7 @@
 // Nutrition per 100 g from USDA FoodData Central (public domain, CC0):
 // U.S. Department of Agriculture, Agricultural Research Service, FoodData Central, fdc.nal.usda.gov.
 // Aliases and Indian portion sizes (katori, roti, plate...) are Vyana's own approximations.
+// Dishes USDA doesn't have are Vyana recipes computed from USDA ingredients (see the build script).
 
 import type { FoodEntry } from '../services/nutrition/types';
 
@@ -716,13 +717,13 @@ export const FOOD_TABLE: FoodEntry[] = [
   {
     "key": "paneer",
     "name": "Paneer",
-    "usda": "Cheese, paneer",
-    "source": "USDA FNDDS 2021-2023, FDC 2705740",
+    "usda": "Cheese, mozzarella, whole milk",
+    "source": "USDA SR Legacy, FDC 170845; USDA whole-milk mozzarella, used for paneer (USDA's own paneer entry lists 22.5 g carbs per 100 g, far above real paneer's 1-4 g)",
     "per100g": {
       "kcal": 299.0,
-      "protein": 15.86,
-      "carbs": 22.46,
-      "fat": 15.52,
+      "protein": 22.17,
+      "carbs": 2.4,
+      "fat": 22.14,
       "fibre": 0.0
     },
     "aliases": [
@@ -731,7 +732,7 @@ export const FOOD_TABLE: FoodEntry[] = [
       "chhena"
     ],
     "portions": {
-      "cup": 246.0,
+      "cup": 112.0,
       "katori": 120,
       "piece": 25,
       "serving": 100
@@ -1134,8 +1135,7 @@ export const FOOD_TABLE: FoodEntry[] = [
     "aliases": [
       "veg biryani",
       "vegetable biryani",
-      "veg pulao",
-      "pulao"
+      "veg dum biryani"
     ],
     "portions": {
       "cup": 172.0,
@@ -1698,6 +1698,78 @@ export const FOOD_TABLE: FoodEntry[] = [
     "portions": {
       "piece": 60.0,
       "serving": 60.0
+    }
+  },
+  {
+    "key": "barfi",
+    "name": "Barfi",
+    "usda": "Barfi or Burfi, Indian dessert",
+    "source": "USDA FNDDS 2021-2023, FDC 2705700",
+    "per100g": {
+      "kcal": 284.0,
+      "protein": 5.42,
+      "carbs": 40.43,
+      "fat": 11.36,
+      "fibre": 0.4
+    },
+    "aliases": [
+      "barfi",
+      "burfi",
+      "milk barfi",
+      "khoya barfi",
+      "mawa barfi"
+    ],
+    "portions": {
+      "piece": 30,
+      "serving": 45.0
+    }
+  },
+  {
+    "key": "sambar",
+    "name": "Sambar",
+    "usda": "Sambar, vegetable stew",
+    "source": "USDA FNDDS 2021-2023, FDC 2707430",
+    "per100g": {
+      "kcal": 86.0,
+      "protein": 4.33,
+      "carbs": 11.77,
+      "fat": 2.71,
+      "fibre": 4.0
+    },
+    "aliases": [
+      "sambar",
+      "sambhar",
+      "sambaar",
+      "kuzhambu"
+    ],
+    "portions": {
+      "cup": 248.0,
+      "katori": 150,
+      "serving": 124.0
+    }
+  },
+  {
+    "key": "chana_saag",
+    "name": "Chana saag",
+    "usda": "Channa Saag",
+    "source": "USDA FNDDS 2021-2023, FDC 2709632",
+    "per100g": {
+      "kcal": 89.0,
+      "protein": 4.1,
+      "carbs": 8.79,
+      "fat": 4.33,
+      "fibre": 3.0
+    },
+    "aliases": [
+      "chana saag",
+      "channa saag",
+      "chole saag",
+      "chickpea spinach curry"
+    ],
+    "portions": {
+      "cup": 245.0,
+      "katori": 150,
+      "serving": 122.0
     }
   },
   {
@@ -2413,5 +2485,1195 @@ export const FOOD_TABLE: FoodEntry[] = [
       "glass": 250
     },
     "mlToG": 1.04
+  },
+  {
+    "key": "poha",
+    "name": "Poha",
+    "usda": "Vyana recipe: poha 100 g, oil 10 g, onion 50 g, potato 50 g, peas 20 g, peanuts 12 g, green chili 3 g, lemon juice 8 g, coriander 3 g, sugar 3 g; 330 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 185.3,
+      "protein": 4.0,
+      "carbs": 31.0,
+      "fat": 5.1,
+      "fibre": 1.7
+    },
+    "aliases": [
+      "poha",
+      "pohe",
+      "kanda poha",
+      "aloo poha",
+      "batata poha",
+      "aval upma",
+      "flattened rice"
+    ],
+    "portions": {
+      "katori": 150,
+      "plate": 200
+    }
+  },
+  {
+    "key": "aloo_paratha",
+    "name": "Aloo paratha",
+    "usda": "Vyana recipe: atta 60 g, potato 70 g, ghee 8 g, green chili 2 g, coriander 2 g, onion 10 g; 140 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 239.4,
+      "protein": 6.8,
+      "carbs": 40.4,
+      "fat": 6.8,
+      "fibre": 5.8
+    },
+    "aliases": [
+      "aloo paratha",
+      "aloo parantha",
+      "potato paratha",
+      "stuffed paratha"
+    ],
+    "portions": {
+      "piece": 140
+    }
+  },
+  {
+    "key": "besan_chilla",
+    "name": "Besan chilla",
+    "usda": "Vyana recipe: besan 50 g, onion 20 g, tomato 20 g, green chili 2 g, coriander 2 g, oil 6 g; 140 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 185.3,
+      "protein": 8.3,
+      "carbs": 22.7,
+      "fat": 6.7,
+      "fibre": 4.3
+    },
+    "aliases": [
+      "besan chilla",
+      "besan cheela",
+      "chilla",
+      "cheela",
+      "besan pancake",
+      "pudla"
+    ],
+    "portions": {
+      "piece": 70
+    }
+  },
+  {
+    "key": "moong_chilla",
+    "name": "Moong dal chilla",
+    "usda": "Vyana recipe: moong dal 60 g, onion 15 g, ginger 2 g, green chili 2 g, oil 6 g; 160 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 168.5,
+      "protein": 9.1,
+      "carbs": 24.7,
+      "fat": 4.2,
+      "fibre": 6.3
+    },
+    "aliases": [
+      "moong dal chilla",
+      "moong chilla",
+      "moong cheela",
+      "pesarattu"
+    ],
+    "portions": {
+      "piece": 80
+    }
+  },
+  {
+    "key": "dhokla",
+    "name": "Dhokla",
+    "usda": "Vyana recipe: besan 100 g, curd 50 g, sugar 8 g, lemon juice 10 g, oil 10 g; 300 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 179.7,
+      "protein": 8.1,
+      "carbs": 22.9,
+      "fat": 6.1,
+      "fibre": 3.6
+    },
+    "aliases": [
+      "dhokla",
+      "khaman",
+      "khaman dhokla"
+    ],
+    "portions": {
+      "piece": 30,
+      "plate": 150
+    }
+  },
+  {
+    "key": "uttapam",
+    "name": "Uttapam",
+    "usda": "Vyana recipe: rice 70 g, urad dal 25 g, onion 25 g, tomato 20 g, green chili 2 g, oil 8 g; 260 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 163.8,
+      "protein": 4.5,
+      "carbs": 28.5,
+      "fat": 3.4,
+      "fibre": 2.4
+    },
+    "aliases": [
+      "uttapam",
+      "uthappam",
+      "onion uttapam"
+    ],
+    "portions": {
+      "piece": 130
+    }
+  },
+  {
+    "key": "sabudana_khichdi",
+    "name": "Sabudana khichdi",
+    "usda": "Vyana recipe: sabudana 100 g, peanuts 30 g, potato 60 g, ghee 12 g, green chili 3 g, lemon juice 5 g, sugar 3 g; 310 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 224.6,
+      "protein": 3.0,
+      "carbs": 34.7,
+      "fat": 8.7,
+      "fibre": 1.5
+    },
+    "aliases": [
+      "sabudana khichdi",
+      "sabudana",
+      "sago khichdi",
+      "tapioca khichdi"
+    ],
+    "portions": {
+      "katori": 150,
+      "plate": 200
+    }
+  },
+  {
+    "key": "vada_pav",
+    "name": "Vada pav",
+    "usda": "Vyana recipe: bread 50 g, potato 80 g, besan 18 g, oil 12 g, green chili 2 g, garlic 2 g; 160 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 233.8,
+      "protein": 6.4,
+      "carbs": 31.2,
+      "fat": 9.3,
+      "fibre": 3.2
+    },
+    "aliases": [
+      "vada pav",
+      "wada pav",
+      "vada pao",
+      "batata vada pav"
+    ],
+    "portions": {
+      "piece": 160
+    }
+  },
+  {
+    "key": "pav_bhaji",
+    "name": "Pav bhaji (with 2 pav)",
+    "usda": "Vyana recipe: potato 75 g, cauliflower 25 g, peas 18 g, tomato 70 g, onion 30 g, capsicum 18 g, butter 15 g, oil 3 g, bread 90 g; 320 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 150.1,
+      "protein": 3.8,
+      "carbs": 21.2,
+      "fat": 5.8,
+      "fibre": 2.2
+    },
+    "aliases": [
+      "pav bhaji",
+      "pao bhaji"
+    ],
+    "portions": {
+      "plate": 320
+    }
+  },
+  {
+    "key": "aloo_tikki",
+    "name": "Aloo tikki",
+    "usda": "Vyana recipe: potato 100 g, peas 10 g, poha 8 g, green chili 2 g, oil 10 g; 120 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 169.6,
+      "protein": 2.7,
+      "carbs": 21.3,
+      "fat": 8.5,
+      "fibre": 2.3
+    },
+    "aliases": [
+      "aloo tikki",
+      "potato tikki",
+      "tikki",
+      "aloo patties"
+    ],
+    "portions": {
+      "piece": 60
+    }
+  },
+  {
+    "key": "bhel_puri",
+    "name": "Bhel puri",
+    "usda": "Vyana recipe: puffed rice 30 g, besan 8 g, oil 7 g, onion 20 g, tomato 20 g, potato 20 g, peanuts 10 g, tamarind 5 g, sugar 5 g, coriander 2 g; 125 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 263.1,
+      "protein": 5.8,
+      "carbs": 38.0,
+      "fat": 10.2,
+      "fibre": 2.8
+    },
+    "aliases": [
+      "bhel puri",
+      "bhel",
+      "jhal muri",
+      "jhalmuri",
+      "churmuri"
+    ],
+    "portions": {
+      "plate": 125
+    }
+  },
+  {
+    "key": "thepla",
+    "name": "Thepla",
+    "usda": "Vyana recipe: atta 45 g, besan 5 g, spinach 10 g, curd 10 g, oil 6 g; 80 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 292.2,
+      "protein": 9.6,
+      "carbs": 45.1,
+      "fat": 9.8,
+      "fibre": 7.0
+    },
+    "aliases": [
+      "thepla",
+      "methi thepla"
+    ],
+    "portions": {
+      "piece": 40
+    }
+  },
+  {
+    "key": "khichdi",
+    "name": "Khichdi",
+    "usda": "Vyana recipe: rice 60 g, moong dal 40 g, ghee 10 g, ginger 2 g; 400 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 112.4,
+      "protein": 3.5,
+      "carbs": 18.3,
+      "fat": 2.7,
+      "fibre": 1.8
+    },
+    "aliases": [
+      "khichdi",
+      "khichri",
+      "khichuri",
+      "dal khichdi",
+      "moong dal khichdi",
+      "pongal",
+      "ven pongal"
+    ],
+    "portions": {
+      "bowl": 200,
+      "katori": 150,
+      "plate": 300
+    }
+  },
+  {
+    "key": "jeera_rice",
+    "name": "Jeera rice",
+    "usda": "Vyana recipe: rice 100 g, ghee 10 g; 310 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 146.8,
+      "protein": 2.3,
+      "carbs": 25.8,
+      "fat": 3.4,
+      "fibre": 0.4
+    },
+    "aliases": [
+      "jeera rice",
+      "cumin rice"
+    ],
+    "portions": {
+      "katori": 150,
+      "plate": 250
+    }
+  },
+  {
+    "key": "veg_pulao",
+    "name": "Veg pulao",
+    "usda": "Vyana recipe: rice 100 g, peas 30 g, carrot 30 g, green beans 20 g, onion 30 g, ghee 12 g; 420 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 125.7,
+      "protein": 2.3,
+      "carbs": 21.8,
+      "fat": 3.1,
+      "fibre": 1.2
+    },
+    "aliases": [
+      "pulao",
+      "pulav",
+      "veg pulao",
+      "vegetable pulao",
+      "matar pulao",
+      "peas pulao"
+    ],
+    "portions": {
+      "katori": 150,
+      "plate": 250
+    }
+  },
+  {
+    "key": "lemon_rice",
+    "name": "Lemon rice",
+    "usda": "Vyana recipe: rice 100 g, oil 12 g, peanuts 15 g, lemon juice 15 g, chana dal 5 g; 340 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 170.1,
+      "protein": 3.6,
+      "carbs": 25.5,
+      "fat": 6.0,
+      "fibre": 0.9
+    },
+    "aliases": [
+      "lemon rice",
+      "chitranna",
+      "nimmakaya pulihora"
+    ],
+    "portions": {
+      "katori": 150,
+      "plate": 250
+    }
+  },
+  {
+    "key": "curd_rice",
+    "name": "Curd rice",
+    "usda": "Vyana recipe: rice 60 g, curd 150 g, milk 30 g, oil 3 g, cucumber 20 g; 380 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 94.0,
+      "protein": 2.8,
+      "carbs": 15.0,
+      "fat": 2.4,
+      "fibre": 0.2
+    },
+    "aliases": [
+      "curd rice",
+      "dahi chawal",
+      "thayir sadam",
+      "daddojanam",
+      "mosaru anna"
+    ],
+    "portions": {
+      "katori": 150,
+      "plate": 250
+    }
+  },
+  {
+    "key": "dal_makhani",
+    "name": "Dal makhani",
+    "usda": "Vyana recipe: urad dal 70 g, rajma 15 g, butter 25 g, cream 30 g, tomato 100 g, onion 40 g, ginger 5 g, garlic 5 g; 550 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 112.0,
+      "protein": 4.3,
+      "carbs": 11.2,
+      "fat": 5.9,
+      "fibre": 3.1
+    },
+    "aliases": [
+      "dal makhani",
+      "dal makhni",
+      "maa ki dal",
+      "kali dal"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "chole",
+    "name": "Chole (chana masala)",
+    "usda": "Vyana recipe: chana dal 100 g, onion 60 g, tomato 100 g, oil 15 g, ginger 5 g, garlic 5 g, green chili 3 g; 500 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 113.1,
+      "protein": 4.5,
+      "carbs": 15.1,
+      "fat": 4.3,
+      "fibre": 2.9
+    },
+    "aliases": [
+      "chole",
+      "chana masala",
+      "chhole",
+      "chole masala",
+      "pindi chole",
+      "chickpea curry"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "rajma_curry",
+    "name": "Rajma (kidney bean curry)",
+    "usda": "Vyana recipe: rajma 100 g, onion 60 g, tomato 120 g, oil 15 g, ginger 5 g, garlic 5 g; 520 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 101.3,
+      "protein": 4.7,
+      "carbs": 14.3,
+      "fat": 3.2,
+      "fibre": 3.4
+    },
+    "aliases": [
+      "rajma",
+      "rajma masala",
+      "rajma curry",
+      "kidney bean curry"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "rasam",
+    "name": "Rasam",
+    "usda": "Vyana recipe: tomato 150 g, toor dal 15 g, tamarind 10 g, ghee 5 g, garlic 5 g; 550 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 28.1,
+      "protein": 0.9,
+      "carbs": 4.2,
+      "fat": 1.0,
+      "fibre": 0.8
+    },
+    "aliases": [
+      "rasam",
+      "saaru",
+      "tomato rasam",
+      "pepper rasam"
+    ],
+    "portions": {
+      "glass": 200,
+      "katori": 150
+    }
+  },
+  {
+    "key": "kadhi",
+    "name": "Kadhi",
+    "usda": "Vyana recipe: curd 200 g, besan 25 g, oil 10 g, ginger 3 g, green chili 2 g; 450 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 69.0,
+      "protein": 2.8,
+      "carbs": 5.4,
+      "fat": 4.0,
+      "fibre": 0.6
+    },
+    "aliases": [
+      "kadhi",
+      "kadi",
+      "punjabi kadhi",
+      "gujarati kadhi",
+      "dahi kadhi"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "aloo_gobi",
+    "name": "Aloo gobi",
+    "usda": "Vyana recipe: potato 200 g, cauliflower 250 g, onion 50 g, tomato 60 g, oil 25 g; 480 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 97.6,
+      "protein": 2.1,
+      "carbs": 11.3,
+      "fat": 5.4,
+      "fibre": 2.2
+    },
+    "aliases": [
+      "aloo gobi",
+      "aloo gobhi",
+      "gobi aloo",
+      "cauliflower potato sabzi"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "aloo_sabzi",
+    "name": "Aloo sabzi (potato curry)",
+    "usda": "Vyana recipe: potato 300 g, tomato 100 g, onion 30 g, oil 20 g; 520 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 84.2,
+      "protein": 1.4,
+      "carbs": 11.4,
+      "fat": 3.9,
+      "fibre": 1.5
+    },
+    "aliases": [
+      "aloo sabzi",
+      "aloo ki sabzi",
+      "aloo curry",
+      "potato curry",
+      "aloo rassa",
+      "batata bhaji"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "bhindi_masala",
+    "name": "Bhindi masala",
+    "usda": "Vyana recipe: okra 250 g, onion 80 g, tomato 50 g, oil 25 g; 300 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 114.8,
+      "protein": 2.0,
+      "carbs": 9.3,
+      "fat": 8.6,
+      "fibre": 3.3
+    },
+    "aliases": [
+      "bhindi masala",
+      "bhindi sabzi",
+      "bhindi fry",
+      "okra fry",
+      "bhendi"
+    ],
+    "portions": {
+      "katori": 120
+    }
+  },
+  {
+    "key": "baingan_bharta",
+    "name": "Baingan bharta",
+    "usda": "Vyana recipe: brinjal 400 g, onion 60 g, tomato 80 g, oil 20 g, garlic 5 g; 380 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 84.9,
+      "protein": 1.5,
+      "carbs": 8.9,
+      "fat": 5.5,
+      "fibre": 3.7
+    },
+    "aliases": [
+      "baingan bharta",
+      "bharta",
+      "baingan ka bharta",
+      "begun pora",
+      "vangyache bharit"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "matar_paneer",
+    "name": "Matar paneer",
+    "usda": "Vyana recipe: paneer 150 g, peas 120 g, onion 60 g, tomato 120 g, oil 20 g, cream 10 g; 560 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 143.2,
+      "protein": 7.5,
+      "carbs": 5.6,
+      "fat": 10.3,
+      "fibre": 1.7
+    },
+    "aliases": [
+      "matar paneer",
+      "mutter paneer",
+      "peas paneer"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "paneer_butter_masala",
+    "name": "Paneer butter masala",
+    "usda": "Vyana recipe: paneer 200 g, tomato 250 g, onion 50 g, butter 30 g, cream 50 g, cashews 15 g, sugar 5 g; 560 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 205.4,
+      "protein": 9.2,
+      "carbs": 5.4,
+      "fat": 16.7,
+      "fibre": 0.8
+    },
+    "aliases": [
+      "paneer butter masala",
+      "paneer makhani",
+      "butter paneer",
+      "shahi paneer",
+      "kadai paneer",
+      "paneer masala"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "cabbage_sabzi",
+    "name": "Cabbage sabzi",
+    "usda": "Vyana recipe: cabbage 400 g, peas 30 g, coconut 20 g, oil 15 g; 370 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 88.6,
+      "protein": 2.0,
+      "carbs": 8.3,
+      "fat": 6.0,
+      "fibre": 3.7
+    },
+    "aliases": [
+      "cabbage sabzi",
+      "patta gobhi",
+      "bandh gobhi",
+      "cabbage poriyal",
+      "cabbage thoran"
+    ],
+    "portions": {
+      "katori": 120
+    }
+  },
+  {
+    "key": "beans_poriyal",
+    "name": "Beans poriyal",
+    "usda": "Vyana recipe: green beans 300 g, coconut 25 g, oil 12 g; 300 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 95.9,
+      "protein": 2.1,
+      "carbs": 8.2,
+      "fat": 7.0,
+      "fibre": 3.4
+    },
+    "aliases": [
+      "beans poriyal",
+      "beans sabzi",
+      "beans thoran",
+      "beans upkari",
+      "green beans sabzi"
+    ],
+    "portions": {
+      "katori": 120
+    }
+  },
+  {
+    "key": "butter_chicken",
+    "name": "Butter chicken",
+    "usda": "Vyana recipe: chicken thigh 500 g, butter 40 g, cream 80 g, tomato 300 g, curd 60 g, cashews 20 g, onion 30 g, sugar 8 g, ginger 8 g, garlic 8 g; 900 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 158.5,
+      "protein": 12.3,
+      "carbs": 4.2,
+      "fat": 10.4,
+      "fibre": 0.6
+    },
+    "aliases": [
+      "butter chicken",
+      "murgh makhani",
+      "chicken makhani",
+      "chicken tikka masala",
+      "tikka masala"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "chicken_tikka",
+    "name": "Chicken tikka",
+    "usda": "Vyana recipe: chicken breast 500 g, curd 100 g, oil 15 g, lemon juice 10 g, ginger 5 g, garlic 5 g; 400 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 186.8,
+      "protein": 26.4,
+      "carbs": 2.0,
+      "fat": 8.3,
+      "fibre": 0.1
+    },
+    "aliases": [
+      "chicken tikka",
+      "chicken kebab",
+      "murgh tikka",
+      "chicken seekh kebab"
+    ],
+    "portions": {
+      "piece": 30,
+      "plate": 200
+    }
+  },
+  {
+    "key": "tandoori_chicken",
+    "name": "Tandoori chicken (meat only)",
+    "usda": "Vyana recipe: chicken thigh 500 g, curd 100 g, oil 15 g, lemon juice 10 g, ginger 5 g, garlic 5 g; 400 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 203.1,
+      "protein": 25.6,
+      "carbs": 2.0,
+      "fat": 9.7,
+      "fibre": 0.1
+    },
+    "aliases": [
+      "tandoori chicken",
+      "tandoori murgh",
+      "chicken tandoori"
+    ],
+    "portions": {
+      "piece": 120,
+      "plate": 250
+    }
+  },
+  {
+    "key": "egg_curry",
+    "name": "Egg curry",
+    "usda": "Vyana recipe: egg 300 g, onion 100 g, tomato 150 g, oil 30 g, ginger 5 g, garlic 5 g; 620 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 124.6,
+      "protein": 6.5,
+      "carbs": 3.2,
+      "fat": 9.5,
+      "fibre": 0.6
+    },
+    "aliases": [
+      "egg curry",
+      "anda curry",
+      "egg masala",
+      "dimer jhol",
+      "mutta curry"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "mutton_curry",
+    "name": "Mutton curry",
+    "usda": "Vyana recipe: mutton 500 g, onion 150 g, tomato 150 g, curd 50 g, oil 40 g, ginger 10 g, garlic 10 g; 800 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 129.9,
+      "protein": 13.6,
+      "carbs": 3.4,
+      "fat": 6.7,
+      "fibre": 0.6
+    },
+    "aliases": [
+      "mutton curry",
+      "goat curry",
+      "mutton masala",
+      "kosha mangsho",
+      "mutton rogan josh",
+      "rogan josh",
+      "lamb curry"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "keema",
+    "name": "Keema (mince curry)",
+    "usda": "Vyana recipe: mutton 500 g, peas 100 g, onion 120 g, tomato 120 g, oil 35 g, ginger 8 g, garlic 8 g; 720 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 142.1,
+      "protein": 15.5,
+      "carbs": 4.8,
+      "fat": 6.6,
+      "fibre": 1.3
+    },
+    "aliases": [
+      "keema",
+      "kheema",
+      "keema matar",
+      "mutton keema",
+      "chicken keema",
+      "mince curry"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "fish_fry",
+    "name": "Fish fry",
+    "usda": "Vyana recipe: fish 300 g, rice 15 g, oil 25 g, lemon juice 5 g, ginger 3 g, garlic 3 g; 280 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 237.4,
+      "protein": 19.6,
+      "carbs": 5.0,
+      "fat": 15.0,
+      "fibre": 0.1
+    },
+    "aliases": [
+      "fish fry",
+      "machli fry",
+      "mach bhaja",
+      "meen varuval",
+      "fried fish"
+    ],
+    "portions": {
+      "piece": 80
+    }
+  },
+  {
+    "key": "prawn_curry",
+    "name": "Prawn curry",
+    "usda": "Vyana recipe: prawns 300 g, coconut 60 g, onion 80 g, tomato 100 g, oil 20 g; 560 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 124.0,
+      "protein": 11.4,
+      "carbs": 3.7,
+      "fat": 7.5,
+      "fibre": 1.4
+    },
+    "aliases": [
+      "prawn curry",
+      "prawns curry",
+      "shrimp curry",
+      "chingri malai curry",
+      "jhinga curry"
+    ],
+    "portions": {
+      "katori": 150
+    }
+  },
+  {
+    "key": "raita",
+    "name": "Raita",
+    "usda": "Vyana recipe: curd 200 g, cucumber 80 g, onion 20 g; 300 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 46.0,
+      "protein": 2.5,
+      "carbs": 4.3,
+      "fat": 2.2,
+      "fibre": 0.3
+    },
+    "aliases": [
+      "raita",
+      "cucumber raita",
+      "boondi raita",
+      "onion raita",
+      "pachadi"
+    ],
+    "portions": {
+      "katori": 120
+    }
+  },
+  {
+    "key": "coconut_chutney",
+    "name": "Coconut chutney",
+    "usda": "Vyana recipe: coconut 100 g, chana dal 15 g, green chili 5 g, oil 3 g, ginger 2 g; 180 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 244.9,
+      "protein": 3.6,
+      "carbs": 14.2,
+      "fat": 20.8,
+      "fibre": 6.1
+    },
+    "aliases": [
+      "coconut chutney",
+      "nariyal chutney",
+      "thengai chutney"
+    ],
+    "portions": {
+      "serving": 30,
+      "tbsp": 15
+    }
+  },
+  {
+    "key": "kheer",
+    "name": "Kheer (rice pudding)",
+    "usda": "Vyana recipe: milk 1000 g, rice 50 g, sugar 70 g, almonds 10 g, cashews 10 g; 750 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 156.9,
+      "protein": 5.2,
+      "carbs": 21.8,
+      "fat": 5.6,
+      "fibre": 0.3
+    },
+    "aliases": [
+      "kheer",
+      "payasam",
+      "payesh",
+      "rice kheer",
+      "chawal ki kheer",
+      "phirni"
+    ],
+    "portions": {
+      "katori": 120
+    }
+  },
+  {
+    "key": "gulab_jamun",
+    "name": "Gulab jamun (in syrup)",
+    "usda": "Vyana recipe: khoya 100 g, maida 20 g, ghee 25 g, sugar 140 g; 420 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 318.0,
+      "protein": 6.8,
+      "carbs": 46.1,
+      "fat": 12.4,
+      "fibre": 0.1
+    },
+    "aliases": [
+      "gulab jamun",
+      "gulab jamoon",
+      "kala jamun",
+      "pantua"
+    ],
+    "portions": {
+      "piece": 40
+    }
+  },
+  {
+    "key": "jalebi",
+    "name": "Jalebi",
+    "usda": "Vyana recipe: maida 100 g, curd 15 g, oil 40 g, sugar 110 g; 300 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 384.2,
+      "protein": 3.6,
+      "carbs": 62.3,
+      "fat": 13.8,
+      "fibre": 0.9
+    },
+    "aliases": [
+      "jalebi",
+      "jilebi",
+      "jilapi",
+      "imarti"
+    ],
+    "portions": {
+      "piece": 25
+    }
+  },
+  {
+    "key": "rasgulla",
+    "name": "Rasgulla (in syrup)",
+    "usda": "Vyana recipe: paneer 100 g, sugar 50 g; 260 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 189.4,
+      "protein": 8.5,
+      "carbs": 20.2,
+      "fat": 8.5,
+      "fibre": 0.0
+    },
+    "aliases": [
+      "rasgulla",
+      "rosogolla",
+      "rasagola",
+      "rasgolla"
+    ],
+    "portions": {
+      "piece": 50
+    }
+  },
+  {
+    "key": "suji_halwa",
+    "name": "Suji halwa (sheera)",
+    "usda": "Vyana recipe: suji 100 g, ghee 60 g, sugar 90 g, cashews 10 g; 420 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 310.4,
+      "protein": 3.5,
+      "carbs": 39.5,
+      "fat": 15.6,
+      "fibre": 1.0
+    },
+    "aliases": [
+      "suji halwa",
+      "sooji halwa",
+      "rava kesari",
+      "kesari",
+      "sheera",
+      "sheera halwa",
+      "halwa"
+    ],
+    "portions": {
+      "katori": 100
+    }
+  },
+  {
+    "key": "gajar_halwa",
+    "name": "Gajar halwa",
+    "usda": "Vyana recipe: carrot 500 g, milk 500 g, sugar 100 g, ghee 40 g, cashews 10 g, almonds 10 g; 620 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 221.0,
+      "protein": 3.9,
+      "carbs": 28.6,
+      "fat": 10.8,
+      "fibre": 2.5
+    },
+    "aliases": [
+      "gajar halwa",
+      "gajar ka halwa",
+      "carrot halwa"
+    ],
+    "portions": {
+      "katori": 100
+    }
+  },
+  {
+    "key": "masala_chai",
+    "name": "Masala chai (with milk and sugar)",
+    "usda": "Vyana recipe: milk 60 g, tea 100 g, sugar 8 g; 160 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 42.9,
+      "protein": 1.2,
+      "carbs": 7.0,
+      "fat": 1.2,
+      "fibre": 0.0
+    },
+    "aliases": [
+      "chai",
+      "masala chai",
+      "tea with milk",
+      "milk tea",
+      "cutting chai",
+      "adrak chai",
+      "doodh chai"
+    ],
+    "portions": {
+      "cup": 120,
+      "glass": 200
+    },
+    "mlToG": 1.03
+  },
+  {
+    "key": "filter_coffee",
+    "name": "Filter coffee (with milk and sugar)",
+    "usda": "Vyana recipe: milk 100 g, coffee 40 g, sugar 8 g; 145 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 63.7,
+      "protein": 2.2,
+      "carbs": 8.8,
+      "fat": 2.2,
+      "fibre": 0.0
+    },
+    "aliases": [
+      "filter coffee",
+      "kaapi",
+      "south indian coffee",
+      "coffee with milk",
+      "milk coffee"
+    ],
+    "portions": {
+      "cup": 120,
+      "glass": 150
+    },
+    "mlToG": 1.03
+  },
+  {
+    "key": "sweet_lassi",
+    "name": "Sweet lassi",
+    "usda": "Vyana recipe: curd 200 g, sugar 25 g; 270 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 81.0,
+      "protein": 2.6,
+      "carbs": 12.7,
+      "fat": 2.4,
+      "fibre": 0.0
+    },
+    "aliases": [
+      "lassi",
+      "sweet lassi",
+      "meethi lassi"
+    ],
+    "portions": {
+      "glass": 250
+    },
+    "mlToG": 1.04
+  },
+  {
+    "key": "mango_lassi",
+    "name": "Mango lassi",
+    "usda": "Vyana recipe: curd 150 g, mango 100 g, sugar 15 g, milk 30 g; 295 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 77.2,
+      "protein": 2.4,
+      "carbs": 13.0,
+      "fat": 2.1,
+      "fibre": 0.5
+    },
+    "aliases": [
+      "mango lassi",
+      "aam lassi"
+    ],
+    "portions": {
+      "glass": 250
+    },
+    "mlToG": 1.04
+  },
+  {
+    "key": "badam_milk",
+    "name": "Badam milk",
+    "usda": "Vyana recipe: milk 250 g, almonds 10 g, sugar 15 g; 265 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 101.3,
+      "protein": 3.8,
+      "carbs": 11.0,
+      "fat": 5.0,
+      "fibre": 0.5
+    },
+    "aliases": [
+      "badam milk",
+      "badam doodh",
+      "kesar badam milk"
+    ],
+    "portions": {
+      "glass": 250
+    },
+    "mlToG": 1.04
+  },
+  {
+    "key": "nimbu_pani",
+    "name": "Nimbu pani (lemonade)",
+    "usda": "Vyana recipe: lemon juice 20 g, sugar 15 g; 265 g cooked",
+    "source": "Vyana recipe; ingredient values from USDA FoodData Central (SR Legacy)",
+    "per100g": {
+      "kcal": 23.6,
+      "protein": 0.0,
+      "carbs": 6.2,
+      "fat": 0.0,
+      "fibre": 0.0
+    },
+    "aliases": [
+      "nimbu pani",
+      "shikanji",
+      "lemonade",
+      "nimbu sharbat"
+    ],
+    "portions": {
+      "glass": 250
+    },
+    "mlToG": 1.02
   }
 ];

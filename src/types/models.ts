@@ -30,16 +30,27 @@ export interface RoutineTask {
   reminderAt?: string;
 }
 
+/** One set as it was done. */
+export type WorkoutSetRecord = {
+  weight: number;
+  reps: number;
+  completed: boolean;
+};
+
 /** One exercise in a saved workout session. */
 export type SavedExerciseEntry = {
   name: string;
   category: string;
   sets: number;
+  /** Reps and weight of the last set. */
   reps: string;
   weight: string;
+  /** Every set, for workouts finished after set-by-set saving was added. */
+  setLog?: WorkoutSetRecord[];
+  notes?: string;
 };
 
-/** A finished workout the user chose to save. */
+/** A finished workout: kept in history, and in Saved Workouts when the user saves it. */
 export type SavedWorkoutSession = {
   id: string;
   name: string;

@@ -426,6 +426,17 @@ export async function initializeDatabase() {
       created_at TEXT NOT NULL
     );
 
+    -- Every finished workout (Saved Workouts holds only the ones the user chose to keep).
+    CREATE TABLE IF NOT EXISTS WorkoutSession (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      date TEXT NOT NULL,
+      duration_seconds INTEGER NOT NULL,
+      total_volume REAL NOT NULL,
+      exercises TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     -- Plans the user made, stored whole as JSON (days and exercises nest).
     CREATE TABLE IF NOT EXISTS CustomWorkoutPlan (
       id TEXT PRIMARY KEY NOT NULL,
@@ -486,6 +497,20 @@ export async function initializeDatabase() {
     } catch {
       // Column already exists — safe to ignore
     }
+  }
+
+  // Migration: workout history started as Saved Workouts only. Copy those in once, so
+  // history and stats keep the workouts finished before WorkoutSession existed.
+  const historyCopied = await database.getFirstAsync<{ key: string }>(`SELECT key FROM KeyValue WHERE key = 'migration.workoutSessions'`);
+  if (!historyCopied) {
+    await database.runAsync(
+      `INSERT OR IGNORE INTO WorkoutSession (id, name, date, duration_seconds, total_volume, exercises, created_at)
+       SELECT id, name, date, duration_seconds, total_volume, exercises, created_at FROM SavedWorkout`,
+    );
+    await database.runAsync(
+      `INSERT OR REPLACE INTO KeyValue (key, value, updated_at) VALUES ('migration.workoutSessions', 'true', ?)`,
+      [new Date().toISOString()],
+    );
   }
 
   const existingProfile = await database.getFirstAsync<{ id: number }>('SELECT id FROM UserProfile WHERE id = 1 LIMIT 1');
@@ -1104,10 +1129,12 @@ type SavedWorkoutRow = {
   exercises: string;
 };
 
-/** Saved workout sessions, newest first. Rows that can't be read are skipped. */
-export async function getSavedWorkouts(): Promise<SavedWorkoutSession[]> {
+// SavedWorkout (kept by the user) and WorkoutSession (every finished workout) share a shape.
+type SessionTable = 'SavedWorkout' | 'WorkoutSession';
+
+async function getSessions(table: SessionTable): Promise<SavedWorkoutSession[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<SavedWorkoutRow>(`SELECT * FROM SavedWorkout ORDER BY created_at DESC, rowid DESC`);
+  const rows = await db.getAllAsync<SavedWorkoutRow>(`SELECT * FROM ${table} ORDER BY created_at DESC, rowid DESC`);
   return rows.flatMap((row) => {
     const exercises = parseJson<SavedExerciseEntry[]>(row.exercises);
     if (!Array.isArray(exercises)) return [];
@@ -1115,19 +1142,29 @@ export async function getSavedWorkouts(): Promise<SavedWorkoutSession[]> {
   });
 }
 
-export async function insertSavedWorkout(workout: SavedWorkoutSession): Promise<void> {
+async function insertSession(table: SessionTable, workout: SavedWorkoutSession): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
-    `INSERT OR REPLACE INTO SavedWorkout (id, name, date, duration_seconds, total_volume, exercises, created_at)
+    `INSERT OR REPLACE INTO ${table} (id, name, date, duration_seconds, total_volume, exercises, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [workout.id, workout.name, workout.date, workout.durationSeconds, workout.totalVolume, JSON.stringify(workout.exercises), new Date().toISOString()],
   );
 }
 
-export async function deleteSavedWorkout(id: string): Promise<void> {
+async function deleteSession(table: SessionTable, id: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync(`DELETE FROM SavedWorkout WHERE id = ?`, [id]);
+  await db.runAsync(`DELETE FROM ${table} WHERE id = ?`, [id]);
 }
+
+/** Saved workouts, newest first. Rows that can't be read are skipped. */
+export const getSavedWorkouts = () => getSessions('SavedWorkout');
+export const insertSavedWorkout = (workout: SavedWorkoutSession) => insertSession('SavedWorkout', workout);
+export const deleteSavedWorkout = (id: string) => deleteSession('SavedWorkout', id);
+
+/** Every finished workout, newest first. Rows that can't be read are skipped. */
+export const getWorkoutSessions = () => getSessions('WorkoutSession');
+export const insertWorkoutSession = (workout: SavedWorkoutSession) => insertSession('WorkoutSession', workout);
+export const deleteWorkoutSession = (id: string) => deleteSession('WorkoutSession', id);
 
 /** Plans the user made, newest first. Rows that can't be read are skipped. */
 export async function getCustomWorkoutPlans(): Promise<WorkoutPlan[]> {

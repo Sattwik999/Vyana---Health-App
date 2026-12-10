@@ -60,6 +60,23 @@ export async function scheduleReminderIn(title: string, minutes: number): Promis
   return id ? { notificationIds: [id], reminderAt: new Date(Date.now() + seconds * 1000).toISOString() } : {};
 }
 
+/**
+ * "Rest is over" alert for the Gym rest timer, shown if the phone is in a pocket when the rest
+ * ends. Returns the id to cancel it (when the user skips or comes back), or null.
+ */
+export async function scheduleRestTimerAlert(seconds: number, exerciseName: string): Promise<string | null> {
+  if (seconds < 1) return null;
+  try {
+    return await Notifications.scheduleNotificationAsync({
+      content: { title: '⏱️ Rest is over', body: `Time for your next set of ${exerciseName}.`, sound: true },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.round(seconds) },
+    });
+  } catch {
+    // Notification permission may not be granted.
+    return null;
+  }
+}
+
 export async function cancelReminders(ids?: string[]) {
   for (const id of ids ?? []) {
     try {
