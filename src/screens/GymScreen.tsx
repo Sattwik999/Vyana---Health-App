@@ -861,7 +861,7 @@ const resetWorkout = () => {
         </View>
 
         <Pressable style={styles.heroCard} onPress={startWorkout}>
-          <Image source={require('../../assets/workout.png')} style={styles.heroImage} resizeMode="cover" />
+          <Image source={require('../../assets/workout.jpg')} style={styles.heroImage} resizeMode="cover" />
           <View style={styles.heroContent}>
             <View style={styles.heroTitleRow}>
               <MaterialCommunityIcons name="weight-lifter" size={22} color={colors.secondary} />

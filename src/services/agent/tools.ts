@@ -747,7 +747,7 @@ const logFood: AgentTool = {
           protein_g: item.protein,
           carbs_g: item.carbs,
           fat_g: item.fat,
-          source: item.source === 'table' ? 'USDA food table' : 'your estimate',
+          source: item.source === 'table' ? 'Vyana food table' : 'your estimate',
           assumed: item.assumption,
         })),
         meal,

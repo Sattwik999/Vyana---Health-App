@@ -284,9 +284,15 @@ const req = (p) => require(path.join(compiled, p));
     ['rotis', 'roti'], ['2 chapatis', 'roti'], ['moong dal', 'dal'], ['boiled eggs', 'egg_boiled'],
     ['masala dosa', 'masala_dosa'], ['dosa', 'dosa'], ['chicken curry', 'chicken_curry'], ['chicken', 'chicken_breast'],
     ['a katori of dal', 'dal'], ['veg sabzi', 'veg_curry'], ['macher jhol', 'fish_curry'], ['doi', 'curd'],
+    // Indian dishes added as Vyana recipes, and their regional names.
+    ['kanda poha', 'poha'], ['chana masala', 'chole'], ['rajma', 'rajma_curry'], ['gajar ka halwa', 'gajar_halwa'],
+    ['halwa', 'suji_halwa'], ['chai', 'masala_chai'], ['2 gulab jamuns', 'gulab_jamun'], ['butter chicken', 'butter_chicken'],
+    ['chicken tikka masala', 'butter_chicken'], ['chicken tikka', 'chicken_tikka'], ['egg curry', 'egg_curry'], ['sambhar', 'sambar'],
+    ['khichdi', 'khichdi'], ['jeera rice', 'jeera_rice'], ['pulao', 'veg_pulao'], ['veg biryani', 'biryani_veg'],
+    ['vada pav', 'vada_pav'], ['vada', 'vada'], ['dahi chawal', 'curd_rice'], ['rosogolla', 'rasgulla'],
   ];
   for (const [name, expected] of lookups) check(`"${name}" → ${expected}`, key(name) === expected, String(key(name)));
-  for (const name of ['brown rice', 'rajma chawal', 'butter chicken', 'egg curry', 'paneer bhurji', 'chole bhature']) {
+  for (const name of ['brown rice', 'rajma chawal', 'paneer bhurji', 'chole bhature', 'almond milk']) {
     check(`"${name}" is not guessed`, key(name) === null, String(key(name)));
   }
   const rice = food.findFood('rice');
@@ -299,6 +305,19 @@ const req = (p) => require(path.join(compiled, p));
   const cokeCup = food.toGrams(food.findFood('dal'), 1, 'tbsp');
   check('generic size is flagged as an assumption', cokeCup.grams === 15 && /≈ 15 g/.test(cokeCup.assumption));
   check('unknown piece size refused', food.toGrams(food.findFood('rice'), 1, 'piece') === null);
+  const { FOOD_TABLE } = req('data/foodTable.js');
+  const paneer = food.findFood('paneer').per100g;
+  check('paneer has realistic numbers (high protein, few carbs)', paneer.protein >= 18 && paneer.carbs <= 5, JSON.stringify(paneer));
+  const recipes = FOOD_TABLE.filter((f) => f.source.startsWith('Vyana recipe'));
+  check('Indian dishes added as recipes', recipes.length >= 50, String(recipes.length));
+  const offEnergy = recipes.filter((f) => {
+    const p = f.per100g, fromMacros = 4 * p.protein + 4 * p.carbs + 9 * p.fat;
+    return Math.abs(p.kcal - fromMacros) > 0.15 * p.kcal;
+  });
+  check('every recipe\'s calories match its protein, carbs and fat', offEnergy.length === 0, offEnergy.map((f) => f.key).join(', '));
+  check('every recipe has a serving size', recipes.every((f) => Object.keys(f.portions).length > 0));
+  n = food.nutrientsFor(food.findFood('gulab jamun'), food.toGrams(food.findFood('gulab jamun'), 2, 'piece').grams);
+  check('2 gulab jamuns ≈ 250 kcal', n.kcal >= 200 && n.kcal <= 320, JSON.stringify(n));
 
   section('log_food');
   const logFood = tool('log_food');
