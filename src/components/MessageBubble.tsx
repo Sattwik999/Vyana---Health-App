@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import Animated, {
   useSharedValue,
@@ -353,7 +353,7 @@ const styles = StyleSheet.create({
   },
   inlineCode: {
     color: colors.primary,
-    fontFamily: 'Courier',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     fontSize: 13,
     backgroundColor: 'rgba(6,182,212,0.08)',
     borderRadius: 4,
@@ -422,7 +422,7 @@ const styles = StyleSheet.create({
   },
   codeText: {
     color: '#e2e8f0',
-    fontFamily: 'Courier',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     fontSize: 13,
     lineHeight: 20,
   },

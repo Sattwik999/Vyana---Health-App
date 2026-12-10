@@ -1,5 +1,5 @@
 import { DarkTheme as NavigationDarkTheme, type Theme as NavigationTheme } from '@react-navigation/native';
-import { MD3DarkTheme, type MD3Theme } from 'react-native-paper';
+import { MD3DarkTheme, configureFonts, type MD3Theme } from 'react-native-paper';
 
 export const colors = {
   background: '#171717ff',
@@ -33,6 +33,8 @@ export const radius = {
 
 export const paperTheme: MD3Theme = {
   ...MD3DarkTheme,
+  // Poppins everywhere by default; styles that set their own font (bold, semibold) still win.
+  fonts: configureFonts({ config: { fontFamily: 'Poppins_400Regular' } }),
   roundness: radius.md,
   colors: {
     ...MD3DarkTheme.colors,

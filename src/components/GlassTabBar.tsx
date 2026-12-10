@@ -143,9 +143,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)',
   },
   label: {
+    fontFamily: 'Poppins_600SemiBold',
     fontSize: 10,
     marginTop: 2,
-    fontWeight: '600',
   },
   centerButton: {
     alignItems: 'center',

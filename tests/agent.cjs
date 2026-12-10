@@ -447,6 +447,39 @@ const req = (p) => require(path.join(compiled, p));
   rawDb.prepare(`INSERT OR REPLACE INTO KeyValue (key, value, updated_at) VALUES ('gym.settings', '{not json', 'x')`).run();
   check('unreadable saved settings are ignored', (await db.getStoredJson('gym.settings')) === null);
 
+  section('Workout history and rest timer');
+  const restartSessions = async () => { await workoutWrites.settled(); useWorkoutStore.setState({ sessions: [] }); await useWorkoutStore.getState().loadWorkouts(); return useWorkoutStore.getState().sessions; };
+  const finished = {
+    id: 'session-1', name: 'Chest workout', date: TODAY, durationSeconds: 1800, totalVolume: 960,
+    exercises: [{ name: 'Barbell Bench Press', category: 'Chest', sets: 2, reps: '8', weight: '60', notes: 'pause at the bottom',
+      setLog: [{ weight: 60, reps: 8, completed: true }, { weight: 60, reps: 8, completed: false }] }],
+  };
+  useWorkoutStore.getState().addSession(finished);
+  let sessions = await restartSessions();
+  check('every finished workout is kept, with each set and its note', require('util').isDeepStrictEqual(sessions, [finished]), JSON.stringify(sessions));
+  useWorkoutStore.getState().deleteSession('session-1');
+  check('deleted history stays deleted', (await restartSessions()).length === 0);
+
+  // An install from before history existed: its saved workouts become history, once.
+  rawDb.prepare(`DELETE FROM KeyValue WHERE key = 'migration.workoutSessions'`).run();
+  rawDb.prepare(`INSERT INTO SavedWorkout (id, name, date, duration_seconds, total_volume, exercises, created_at) VALUES ('saved-old', 'Old push day', ?, 2400, 3000, '[{"name":"Push Ups","category":"Chest","sets":3,"reps":"12","weight":"0"}]', '2026-11-01T10:00:00.000Z')`).run(TODAY);
+  await db.initializeDatabase();
+  sessions = await restartSessions();
+  check('older saved workouts are copied into history on upgrade', sessions.length === 1 && sessions[0].id === 'saved-old' && sessions[0].exercises[0].name === 'Push Ups');
+  useWorkoutStore.getState().deleteSession('saved-old');
+  await workoutWrites.settled();
+  await db.initializeDatabase();
+  check('the copy happens once: a deleted one does not come back', (await restartSessions()).length === 0);
+  check('saved workouts themselves are left alone', (await db.getSavedWorkouts()).some((w) => w.id === 'saved-old'));
+  rawDb.prepare(`DELETE FROM SavedWorkout WHERE id = 'saved-old'`).run();
+
+  const restId = await reminders.scheduleRestTimerAlert(90, 'Squat');
+  const restAlert = scheduled.get(restId);
+  check('rest alert fires after the rest, naming the exercise', restAlert && restAlert.trigger.type === 'timeInterval' && restAlert.trigger.seconds === 90 && /Squat/.test(restAlert.body), JSON.stringify(restAlert));
+  await reminders.cancelReminders([restId]);
+  check('a skipped rest cancels its alert', !scheduled.has(restId));
+  check('no alert for a rest that has already ended', (await reminders.scheduleRestTimerAlert(0.4, 'Squat')) === null);
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);
