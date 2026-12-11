@@ -62,6 +62,8 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
                 style={styles.tabButton}
                 onPress={() => nav.navigate('AIChat')}
                 activeOpacity={0.3}
+                accessibilityRole="button"
+                accessibilityLabel="Vyana AI chat"
               >
                 <MaterialCommunityIcons name="creation-outline" size={20} color={colors.mutedText} />
                 <Text style={[styles.label, { color: colors.mutedText }]} numberOfLines={1}>Vyana AI</Text>
@@ -74,7 +76,7 @@ export default function GlassTabBar({ state, descriptors, navigation }: BottomTa
                 <TouchableOpacity
                   accessibilityRole="button"
                   accessibilityState={isFocused ? { selected: true } : {}}
-                  accessibilityLabel={options.tabBarAccessibilityLabel}
+                  accessibilityLabel={options.tabBarAccessibilityLabel ?? `${String(label)} tab`}
                   testID={options.tabBarTestID}
                   onPress={onPress}
                   style={[styles.tabButton, isFocused && styles.activeTabButton]}

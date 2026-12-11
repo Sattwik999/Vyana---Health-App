@@ -562,6 +562,129 @@ const req = (p) => require(path.join(compiled, p));
   check('most trained lifts first, with the trend since last time', lifts[0].name === 'Barbell Bench Press' && lifts[0].change === 'up' && lifts[0].latest.weight === 65
     && lifts[1].name === 'Squat' && lifts[1].change === 'up', JSON.stringify(lifts.map((l) => [l.name, l.change, l.latest])));
 
+  section('Matching exercise names');
+  const match = req('utils/exerciseMatch.js');
+  const fresh = match.exerciseCandidates([], []);
+  const meant = (q, c = fresh) => match.matchExercise(q, c)?.name ?? null;
+  const sayings = [['bench', 'Barbell Bench Press'], ['squats', 'Squat'], ['pull-ups', 'Pull Up'], ['Pullups', 'Pull Up'], ['RDL', 'Barbell Stiff-Leg Deadlift'],
+    ['chin ups', 'Pull Up with a Supinated Grip'], ['incline db press', 'Incline Dumbbell Press'], ['incline dumbbell bench', 'Incline Dumbbell Bench Press'], ['dips', 'Parallel Dip Bar'],
+    ['tricep pushdowns', 'Triceps Pushdown'], ['calf raises', 'Standing Calf Raise'], ['barbell squats', 'Squat'], ['seated cable rows machine', 'Seated Cable Row'], ['Dumbbell Chest Press', 'Dumbbell Bench Press'], ['One‑Arm Dumbbell Row', 'Dumbbell Bent-Over Row (Single Arm)'], ['dumbbell lunges', 'Lunge'], ['face pulls', 'Face Pull'], ['bench press', 'Barbell Bench Press'], ['lat pulldown', 'Wide-Grip Pulldown']];
+  const wrong = sayings.filter(([q, want]) => meant(q) !== want).map(([q, want]) => `${q} → ${meant(q)} (wanted ${want})`);
+  check('everyday names find the right exercise', wrong.length === 0, wrong.join('; '));
+  const mine = match.exerciseCandidates([
+    { id: 'm1', name: 'x', date: '2026-12-01', durationSeconds: 1, totalVolume: 1, exercises: [
+      { name: 'Barbell Deadlift', category: 'Back', sets: 1, reps: '5', weight: '100' },
+      { name: 'Dumbbell Bent Over Rows', category: 'Back', sets: 1, reps: '10', weight: '20' },
+      { name: 'Front Squat', category: 'Legs', sets: 1, reps: '5', weight: '60' }] },
+  ], []);
+  check('names the user has logged come first', meant('deadlift', mine) === 'Barbell Deadlift' && meant('rows', mine) === 'Dumbbell Bent Over Rows', `${meant('deadlift', mine)} / ${meant('rows', mine)}`);
+  check('but a different variation is not the same exercise', meant('squats', mine) === 'Squat', meant('squats', mine));
+  check('equipment read from a name kept as written', match.equipmentFromName('Renegade Row with dumbbells') === 'Dumbbells' && match.equipmentFromName('Banded Pull Apart') === 'Band' && match.equipmentFromName('Russian Twist') === '');
+  check('no guess for an exercise not in the list, with close names offered',
+    meant('smith machine squat') === null && meant('sissy squats') === null && match.closeExercises('smith machine squat', fresh).length > 0,
+    `${meant('smith machine squat')} / ${meant('sissy squats')}`);
+
+  section('log_workout');
+  const logWorkout = tool('log_workout');
+  const ws = () => useWorkoutStore.getState();
+  for (const w of [...ws().workouts]) ws().deleteWorkout(w.id);
+  for (const s of [...ws().sessions]) ws().deleteSession(s.id);
+  ws().addSession({ id: 'prev', name: 'Chest workout', date: day(-7), durationSeconds: 3000, totalVolume: 1000,
+    exercises: [{ name: 'Barbell Bench Press', category: 'Chest', sets: 2, reps: '8', weight: '62.5', setLog: [{ weight: 62.5, reps: 8, completed: true }, { weight: 62.5, reps: 8, completed: true }] }] });
+  ws().addWorkout({ id: 'prev-0', workoutType: 'chest', exerciseName: 'Barbell Bench Press', sets: 2, reps: 8, weight: 62.5, notes: '', date: day(-7) });
+  const loggedWorkout = await logWorkout.run({ exercises: [
+    { name: 'squats', sets: 3, reps: 8, weight_kg: 60 },
+    { name: 'bench', set_list: [{ reps: 8, weight_kg: 60 }, { reps: 6, weight_kg: 65 }] },
+    { name: 'pull ups', sets: 3, reps: 10 },
+  ], duration_minutes: 50 });
+  const saved = ws().sessions[0];
+  check('saved as one workout under the catalog names', saved.date === TODAY && saved.exercises.map((e) => e.name).join() === 'Squat,Barbell Bench Press,Pull Up'
+    && saved.exercises.map((e) => e.setLog.length).join() === '3,2,3' && saved.durationSeconds === 3000, JSON.stringify(saved.exercises.map((e) => e.name)));
+  check('volume counts every set', saved.totalVolume === 1440 + 480 + 390, String(saved.totalVolume));
+  check('each exercise\'s best set becomes "last time"', ws().workouts.filter((w) => w.date === TODAY).map((w) => `${w.exerciseName} ${w.weight}x${w.reps}`).sort().join()
+    === 'Barbell Bench Press 65x6,Pull Up 0x10,Squat 60x8', ws().workouts.map((w) => w.exerciseName).join());
+  const benchResult = loggedWorkout.output.logged.exercises[1];
+  check('compared with last time, with records', benchResult.vs_last_time === 'up' && benchResult.last_time === '62.5 kg × 8' && benchResult.heaviest_ever === true
+    && loggedWorkout.output.logged.exercises[0].vs_last_time === 'first time logged', JSON.stringify(benchResult));
+  check('summary reads well', loggedWorkout.action.summary === 'Logged workout: Squat 3×8 @ 60 kg + Barbell Bench Press 60×8, 65×6 + Pull Up 3×10 · 8 sets', loggedWorkout.action.summary);
+  await restartHistory();
+  check('a logged workout survives a restart', ws().sessions.some((s) => s.id === saved.id));
+
+  let twice = '';
+  try { await logWorkout.run({ exercises: [{ name: 'squats', sets: 3, reps: 8, weight_kg: 60 }, { name: 'bench', set_list: [{ reps: 8, weight_kg: 60 }, { reps: 6, weight_kg: 65 }] }, { name: 'pull ups', sets: 3, reps: 10 }] }); } catch (e) { twice = e.message; }
+  check('the same workout twice is refused', /already logged/.test(twice), twice);
+  let unknownExercise = '';
+  const sessionsBefore = ws().sessions.length;
+  try { await logWorkout.run({ exercises: [{ name: 'leg press', sets: 3, reps: 12, weight_kg: 100 }, { name: 'sissy squats', sets: 3, reps: 15 }] }); } catch (e) { unknownExercise = e.message; }
+  check('an exercise not in the list is asked about, and nothing is logged', /Not in the exercise list: "sissy squats" \(close: .*Squat/.test(unknownExercise) && ws().sessions.length === sessionsBefore, unknownExercise);
+  const sissy = await logWorkout.run({ exercises: [{ name: 'leg press', sets: 3, reps: 12, weight_kg: 100 }, { name: 'sissy squats', sets: 3, reps: 15, muscle_group: 'Legs' }] });
+  check('with a muscle group it is logged as written', ws().sessions[0].exercises.map((e) => e.name).join() === 'Leg Press,Sissy Squats', ws().sessions[0].exercises.map((e) => e.name).join());
+  await sissy.action.undo();
+  check('undo removes the workout and its "last time" entries', ws().sessions.length === sessionsBefore && !ws().workouts.some((w) => w.exerciseName === 'Sissy Squats'));
+
+  const earlier = await logWorkout.run({ exercises: [{ name: 'ohp', sets: 3, reps: 8, weight_kg: 61.235 }], date: day(-3) });
+  const dates = ws().sessions.map((s) => s.date);
+  check('an earlier day goes in date order, below today', dates[0] === TODAY && dates.join() === [...dates].sort().reverse().join() && earlier.action.summary.startsWith('Logged workout for '), dates.join());
+  check('weights are rounded to the nearest 0.25 kg', ws().sessions.find((s) => s.date === day(-3)).exercises[0].setLog[0].weight === 61.25);
+  let future = '';
+  try { await logWorkout.run({ exercises: [{ name: 'squat', reps: 5 }], date: day(1) }); } catch (e) { future = e.message; }
+  check('a future date is refused', /future/.test(future), future);
+  await earlier.action.undo();
+
+  const wargs = (request, input = {}) => { const copy = { ...input }; agent.correctWorkoutArgs(copy, request, new Date(2026, 11, 11)); return copy.date; };
+  check('"yesterday" fills a date the model left out, and only then', wargs('Yesterday I did 4 sets of 10 pull-ups') === '2026-12-10' && wargs('day before yesterday: squats') === '2026-12-09'
+    && wargs('did squats today') === undefined && wargs('yesterday I did squats', { date: '2026-12-08' }) === '2026-12-08');
+
+  section('get_workouts');
+  const getWorkouts = tool('get_workouts');
+  const benchAsked = (await getWorkouts.run({ exercise: 'bench press' })).output;
+  check('one exercise: history newest first, with records', benchAsked.exercise === 'Barbell Bench Press' && benchAsked.times_logged === 2
+    && benchAsked.workouts[0].date === TODAY && benchAsked.workouts[0].best === '65 kg × 6' && /^65 kg × 6 on /.test(benchAsked.records.heaviest_set), JSON.stringify(benchAsked));
+  const notDone = (await getWorkouts.run({ exercise: 'hip thrust' })).output;
+  check('an exercise not logged yet says so and lists what was', notDone.found === false && notDone.logged_exercises.includes('Squat'), JSON.stringify(notDone));
+  const overview = (await getWorkouts.run({ days: 14 })).output;
+  check('recent workouts and this week', overview.workouts.length === 2 && overview.workouts[0].exercises.length === 3 && overview.this_week.workouts >= 1, JSON.stringify(overview));
+
+  section('create_workout_plan');
+  const createPlan = tool('create_workout_plan');
+  const planCount = useWorkoutPlanStore.getState().customPlans.length;
+  const made = await createPlan.run({ name: 'Two Day Strength', goal: 'Strength', level: 'Beginner', days: [
+    { name: 'Day 1 - Lower', exercises: [{ name: 'squats', sets: 4, reps: '5' }, { name: 'rdl', sets: 3, reps: 8, rest_seconds: 120 }] },
+    { name: 'Day 2 - Upper', focus: 'Chest, back', exercises: [{ name: 'bench', sets: 4, reps: '5' }, { name: 'face pulls', sets: 3, reps: '15-20', notes: 'Light' }] },
+  ] });
+  const madePlan = useWorkoutPlanStore.getState().customPlans[0];
+  check('plan saved with catalog exercises, steps and a cover', useWorkoutPlanStore.getState().customPlans.length === planCount + 1 && madePlan.name === 'Two Day Strength'
+    && madePlan.days[0].exercises.map((e) => e.name).join() === 'Squat,Barbell Stiff-Leg Deadlift' && madePlan.days[0].exercises[1].reps === '8' && madePlan.days[0].exercises[1].restSeconds === 120
+    && madePlan.days.every((d) => d.exercises.every((e) => e.instructions.length > 0)) && Boolean(madePlan.cover) && madePlan.isCustom && madePlan.daysPerWeek === 2,
+    JSON.stringify(madePlan.days.map((d) => d.exercises.map((e) => e.name))));
+  check('a day without a focus gets its muscle groups', madePlan.days[0].focus === 'Legs' && madePlan.days[1].focus === 'Chest, back', `${madePlan.days[0].focus} / ${madePlan.days[1].focus}`);
+  check('plan summary', made.action.summary === 'Created plan "Two Day Strength" · 2 days · 4 exercises', made.action.summary);
+  check('the plan survives a restart', (await restartPlans()).customPlans.some((p) => p.name === 'Two Day Strength'));
+  let sameName = '';
+  try { await createPlan.run({ name: 'two day strength', days: [{ name: 'Day 1', exercises: [{ name: 'squat', sets: 3, reps: '5' }] }] }); } catch (e) { sameName = e.message; }
+  check('a second plan with the same name is refused', /already exists/.test(sameName), sameName);
+  let oddExercise = '';
+  try { await createPlan.run({ name: 'Odd plan', days: [{ name: 'Day 1', exercises: [{ name: 'zercher carry', sets: 3, reps: '20 m' }] }] }); } catch (e) { oddExercise = e.message; }
+  check('an unknown exercise is asked about, and no plan is saved', /Not in the exercise list: "zercher carry"/.test(oddExercise) && !useWorkoutPlanStore.getState().customPlans.some((p) => p.name === 'Odd plan'), oddExercise);
+  await made.action.undo();
+  check('undo removes the plan, also after a restart', !(await restartPlans()).customPlans.some((p) => p.name === 'Two Day Strength'));
+
+  section('The coach sees your training');
+  const coach = req('utils/workoutCoach.js');
+  const told = coach.trainingSummaryForCoach(progressSessions, progressLog, curatedWorkoutPlans, new Date(2026, 11, 10));
+  check('last workout, this week and streak', told.includes('Last workout: yesterday (2026-12-09).') && told.includes('This week (from Monday): 2 workouts, 7 sets (Chest 4, Legs 3), 3,305 kg lifted.')
+    && told.includes('Streak: 2 weeks in a row'), told);
+  check('recent workouts, plan and main lifts', told.includes('- 2026-12-09 (Wed) PPL day 1: Barbell Bench Press 2×, best 65 kg × 5; Squat 3×, best 100 kg × 5')
+    && told.includes('next up: Day 2 - Pull') && told.includes('Barbell Bench Press 65 kg × 5, up from the time before'), told);
+  check('nothing logged yet', coach.trainingSummaryForCoach([], [], curatedWorkoutPlans) === 'No workouts logged yet.');
+
+  section('Calories from a workout');
+  const { estimateWorkoutCalories, bodyWeightKg } = req('utils/workoutCalories.js');
+  check('body weight in kg from the profile, in either unit', bodyWeightKg({ weight: 72, unitSystem: 'metric' }) === 72 && bodyWeightKg({ weight: 160, unitSystem: 'imperial' }) === 72.6
+    && bodyWeightKg({ weight: null }) === null && bodyWeightKg(null) === null);
+  check('about 175 kcal for an hour at 70 kg, on top of resting', estimateWorkoutCalories(3600, 70) === 175 && estimateWorkoutCalories(1800, 80) === 100);
+  check('a timer left running counts 3 hours at most; no weight means 70 kg', estimateWorkoutCalories(5 * 3600, 70) === 525 && estimateWorkoutCalories(3600, null) === 175 && estimateWorkoutCalories(3600, 500) === 175);
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

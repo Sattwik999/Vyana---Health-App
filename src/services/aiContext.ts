@@ -1,4 +1,8 @@
 import { ACTIVITY_LEVELS, GENDERS, GOALS, labelFor } from '../constants/profileOptions';
+import { curatedWorkoutPlans } from '../data/workoutPlans';
+import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
+import { useWorkoutStore } from '../store/useWorkoutStore';
+import { trainingSummaryForCoach } from '../utils/workoutCoach';
 import {
   getLatestDailyMetrics,
   getUserProfile,
@@ -33,8 +37,8 @@ export async function getAIContextContext() {
         `Name: ${formatValue(profile.name)}`,
         `Gender: ${formatValue(labelFor(GENDERS, profile.gender))}`,
         `Age: ${formatValue(profile.age)}`,
-        `Height: ${formatValue(profile.height)} cm`,
-        `Weight: ${formatValue(profile.weight)} kg`,
+        `Height: ${formatValue(profile.height)} ${profile.unitSystem && profile.unitSystem !== 'metric' ? 'in' : 'cm'}`,
+        `Weight: ${formatValue(profile.weight)} ${profile.unitSystem && profile.unitSystem !== 'metric' ? 'lb' : 'kg'}`,
         `Activity level: ${formatValue(labelFor(ACTIVITY_LEVELS, profile.activityLevel))}`,
         `Main goal: ${formatValue(labelFor(GOALS, profile.goal))}`,
       ].join('\n')
@@ -112,6 +116,10 @@ export async function getAIContextContext() {
     ].join('\n');
   }
 
+  // ─── Workouts (from the Gym and the chat) ───────────────────────────────────
+  const { sessions, workouts } = useWorkoutStore.getState();
+  const workoutSection = trainingSummaryForCoach(sessions, workouts, [...useWorkoutPlanStore.getState().customPlans, ...curatedWorkoutPlans]);
+
   return [
     'Use the following user context to personalize health, nutrition, and fitness advice.',
     '',
@@ -136,6 +144,9 @@ export async function getAIContextContext() {
     '## Meditation History (Last 7 Days)',
     meditationSection,
     '',
+    '## Workouts',
+    workoutSection,
+    '',
     '## Instructions',
     '- Address the user by their first name now and then.',
     '- Respect their diet strictly: never suggest meat or fish to a vegetarian, vegan or Jain user, or eggs unless they eat them.',
@@ -146,6 +157,7 @@ export async function getAIContextContext() {
     '- If sleep is below goal, suggest sleep improvement tips.',
     '- Reference their actual numbers when giving advice (e.g. "You\'ve had 45g protein so far, you need 85g more").',
     '- Tailor workout intensity based on sleep quality.',
+    '- Use their workouts when advising on training: progress on their lifts, rest after hard days, and muscle groups they have not trained this week.',
     '- Use meditation data to encourage consistency, suggest session lengths, and correlate mood with practice.',
     '- If the user has been meditating regularly, acknowledge their streak and suggest progression.',
     '- If meditation frequency is low, gently encourage incorporating short sessions.',

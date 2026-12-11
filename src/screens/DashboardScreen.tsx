@@ -15,6 +15,8 @@ import { StepHistoryChart } from '../components/StepHistoryChart';
 import { ChartToggle } from '../components/ChartToggle';
 import { HealthConnectBanner } from '../components/HealthConnectBanner';
 import { colors, radius, spacing } from '../constants/theme';
+import { useWorkoutStore } from '../store/useWorkoutStore';
+import { bodyWeightKg, estimateWorkoutCalories } from '../utils/workoutCalories';
 
 // Time-based background images
 const morningImg = require('../../assets/morning.png');
@@ -55,6 +57,7 @@ import { useStepTracker } from '../hooks/useStepTracker';
 import {
   getOrCreateTodayMetrics,
   getMealLogsByDate,
+  getUserProfile,
   getTotalSleepByDate,
   insertMealLog,
   deleteMealLog,
@@ -288,6 +291,16 @@ const navigation = useNavigation<any>();
   const [todayMeals, setTodayMeals] = useState<MealLogEntry[]>([]);
   const [todaySleepTotal, setTodaySleepTotal] = useState(0);
   const [todaySleepLogs, setTodaySleepLogs] = useState<SleepLogEntry[]>([]);
+
+  // Today's gym workouts with an estimate of what they burned, for the Calories details.
+  const sessions = useWorkoutStore((state) => state.sessions);
+  const [bodyWeight, setBodyWeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!caloriesModalVisible) return;
+    getUserProfile()
+      .then((profile) => setBodyWeight(bodyWeightKg(profile)))
+      .catch(() => setBodyWeight(null));
+  }, [caloriesModalVisible]);
   
   const { quote, accentColor, quoteBackground } = useMemo(() => {
     const quoteIndex = Math.floor(Math.random() * motivationalQuotes.length);
@@ -346,6 +359,17 @@ const navigation = useNavigation<any>();
   // and whenever the date changes while it is open.
   const todayKey = toLocalDateKey(now);
   const loadRequest = useRef(0);
+  const todaysWorkouts = useMemo(
+    () =>
+      sessions
+        .filter((session) => session.date === todayKey && session.durationSeconds >= 60)
+        .map((session) => ({
+          name: session.name,
+          minutes: Math.round(session.durationSeconds / 60),
+          kcal: estimateWorkoutCalories(session.durationSeconds, bodyWeight),
+        })),
+    [sessions, todayKey, bodyWeight],
+  );
 
   const loadTodayData = useCallback(async () => {
     const request = ++loadRequest.current;
@@ -713,6 +737,7 @@ const navigation = useNavigation<any>();
         totalCalories={caloriesEaten}
         calorieGoal={calorieGoal}
         caloriesFromSteps={trackedCalories}
+        workouts={todaysWorkouts}
         onSaveGoal={(val) => handleSaveGoal('calories', val)}
       />
       <ProteinModal

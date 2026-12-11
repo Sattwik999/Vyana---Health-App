@@ -29,6 +29,18 @@ type WorkoutState = {
 
 export const workoutWrites = createWriteQueue('workout history');
 
+/**
+ * Newest day first; on the same day, the most recently added first. "Last time" and the next
+ * plan day read the top of the list, and a workout logged from the chat can be for an earlier day.
+ */
+const newestFirst = <T extends { date: string }>(items: T[]) => [...items].sort((a, b) => b.date.localeCompare(a.date));
+
+/** Adds `item` above everything from its day or earlier. */
+function insertByDate<T extends { date: string }>(items: T[], item: T): T[] {
+  const index = items.findIndex((existing) => existing.date <= item.date);
+  return index === -1 ? [...items, item] : [...items.slice(0, index), item, ...items.slice(index)];
+}
+
 export const useWorkoutStore = create<WorkoutState>((set, get) => ({
   workouts: [],
   sessions: [],
@@ -39,8 +51,8 @@ export const useWorkoutStore = create<WorkoutState>((set, get) => ({
         const ids = new Set(saved.map((w) => w.id));
         const sessionIds = new Set(sessions.map((s) => s.id));
         return {
-          workouts: [...state.workouts.filter((w) => !ids.has(w.id)), ...saved],
-          sessions: [...state.sessions.filter((s) => !sessionIds.has(s.id)), ...sessions],
+          workouts: newestFirst([...state.workouts.filter((w) => !ids.has(w.id)), ...saved]),
+          sessions: newestFirst([...state.sessions.filter((s) => !sessionIds.has(s.id)), ...sessions]),
         };
       });
     } catch (error) {
@@ -48,7 +60,7 @@ export const useWorkoutStore = create<WorkoutState>((set, get) => ({
     }
   },
   addSession: (session) => {
-    set((state) => ({ sessions: [session, ...state.sessions] }));
+    set((state) => ({ sessions: insertByDate(state.sessions, session) }));
     workoutWrites.run(() => insertWorkoutSession(session));
   },
   deleteSession: (id) => {
@@ -56,7 +68,7 @@ export const useWorkoutStore = create<WorkoutState>((set, get) => ({
     workoutWrites.run(() => deleteWorkoutSession(id));
   },
   addWorkout: (workout) => {
-    set((state) => ({ workouts: [workout, ...state.workouts] }));
+    set((state) => ({ workouts: insertByDate(state.workouts, workout) }));
     workoutWrites.run(() => upsertWorkoutLog(workout));
   },
   updateWorkout: (id, patch) => {

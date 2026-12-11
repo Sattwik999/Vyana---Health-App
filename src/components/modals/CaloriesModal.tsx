@@ -16,6 +16,8 @@ type CaloriesModalProps = {
   totalCalories: number;
   calorieGoal: number;
   caloriesFromSteps: number;
+  /** Today's gym workouts, with an estimate of what each burned. */
+  workouts?: { name: string; minutes: number; kcal: number }[];
   onSaveGoal: (goal: number) => void;
 };
 
@@ -25,6 +27,7 @@ export function CaloriesModal({
   totalCalories,
   calorieGoal,
   caloriesFromSteps,
+  workouts = [],
   onSaveGoal,
 }: CaloriesModalProps) {
   const [goalInput, setGoalInput] = useState(calorieGoal.toString());
@@ -89,6 +92,23 @@ export function CaloriesModal({
               </View>
             </View>
 
+            {workouts.length > 0 ? (
+              <View style={styles.breakdownCard}>
+                <Text style={styles.breakdownTitle}>Workouts today</Text>
+                {workouts.map((workout, index) => (
+                  <View key={`${workout.name}-${index}`} style={[styles.breakdownRow, index === workouts.length - 1 && { borderBottomWidth: 0 }]}>
+                    <Text style={[styles.breakdownLabel, { flex: 1 }]} numberOfLines={1}>
+                      {workout.name} · {workout.minutes} min
+                    </Text>
+                    <Text style={[styles.breakdownValue, { color: colors.primary }]}>≈ {workout.kcal} kcal</Text>
+                  </View>
+                ))}
+                <Text style={styles.workoutNote}>
+                  Estimated from workout time and your weight. The total above comes from Health Connect.
+                </Text>
+              </View>
+            ) : null}
+
             {/* Inline Goal Setter */}
             <View style={styles.goalRow}>
               <Text style={styles.goalLabel}>Daily Goal</Text>
@@ -150,6 +170,7 @@ const styles = StyleSheet.create({
   },
   breakdownLabel: { fontSize: 13, color: colors.text },
   breakdownValue: { fontSize: 13, fontWeight: '600' },
+  workoutNote: { fontSize: 11, color: colors.mutedText, marginTop: spacing.xs },
   goalRow: {
     flexDirection: 'row',
     alignItems: 'center',

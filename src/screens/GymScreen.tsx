@@ -9,6 +9,7 @@ import {
   ScrollView,
   Vibration,
   Modal,
+  Platform,
   Pressable,
   SectionList,
   StyleSheet,
@@ -18,13 +19,16 @@ import {
 import { Text, TextInput } from 'react-native-paper';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { useKeepAwake } from 'expo-keep-awake';
 
 import { ExercisePoseImages, ExerciseThumb } from '../components/ExerciseArt';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { colors, radius, spacing } from '../constants/theme';
 import { toLocalDateKey } from '../utils/date';
 import { getExerciseDetail } from '../data/exerciseDetails';
-import { getStoredJson, setStoredJson } from '../services/offlineDatabase';
+import { getStoredJson, getUserProfile, setStoredJson } from '../services/offlineDatabase';
+import { requestWorkoutWriteAccess, saveWorkoutToHealthConnect } from '../services/healthConnect';
+import { bodyWeightKg, estimateWorkoutCalories } from '../utils/workoutCalories';
 import { cancelReminders, scheduleRestTimerAlert } from '../services/reminders';
 import type { SavedWorkoutSession, WorkoutSetRecord } from '../types/models';
 import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
@@ -83,6 +87,8 @@ type WorkoutSettings = {
   autoRestTimer: boolean;
   /** Rest length after each ticked set. */
   restSeconds: number;
+  /** Android: finished workouts are also saved to Health Connect. */
+  saveToHealthConnect: boolean;
 };
 
 const REST_OPTIONS = [60, 90, 120, 180];
@@ -112,6 +118,7 @@ const defaultSettings: WorkoutSettings = {
   defaultReps: 12,
   autoRestTimer: true,
   restSeconds: 90,
+  saveToHealthConnect: false,
 };
 
 // The workout in progress and the Gym settings are saved on the phone, so closing the app
@@ -152,7 +159,13 @@ function readSettings(value: unknown): WorkoutSettings | null {
   const saved = value as Partial<WorkoutSettings>;
   if (typeof saved.defaultSetCount !== 'number' || typeof saved.defaultReps !== 'number') return null;
   const restSeconds = typeof saved.restSeconds === 'number' && saved.restSeconds >= 15 ? saved.restSeconds : defaultSettings.restSeconds;
-  return { defaultSetCount: saved.defaultSetCount, defaultReps: saved.defaultReps, autoRestTimer: Boolean(saved.autoRestTimer), restSeconds };
+  return {
+    defaultSetCount: saved.defaultSetCount,
+    defaultReps: saved.defaultReps,
+    autoRestTimer: Boolean(saved.autoRestTimer),
+    restSeconds,
+    saveToHealthConnect: Boolean(saved.saveToHealthConnect),
+  };
 }
 
 const warnNotSaved = (error: unknown) => console.warn('Could not save the workout in progress', error);
@@ -192,6 +205,12 @@ function workoutName(exercises: WorkoutExerciseState[]) {
   return `${groups.slice(0, 2).join(' & ')}${groups.length > 2 ? ' +' : ''} workout`;
 }
 
+/** Keeps the screen on while it's shown: rendered only during a workout. */
+function KeepScreenOn() {
+  useKeepAwake('vyana-workout');
+  return null;
+}
+
 export function GymScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const workouts = useWorkoutStore((state) => state.workouts);
@@ -211,6 +230,14 @@ export function GymScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const week = useMemo(() => weekSummary(sessions), [sessions, todayKey]);
   const lifts = useMemo(() => topLifts(sessions, workouts), [sessions, workouts]);
+
+  // Body weight from the profile, for the calories estimate.
+  const [bodyWeight, setBodyWeight] = useState<number | null>(null);
+  useEffect(() => {
+    getUserProfile()
+      .then((profile) => setBodyWeight(bodyWeightKg(profile)))
+      .catch(() => setBodyWeight(null));
+  }, []);
   const insets = useSafeAreaInsets();
   const savedWorkouts = useSavedWorkoutStore((state) => state.savedWorkouts);
 
@@ -482,7 +509,22 @@ const resetWorkout = () => {
     const result = summarizeCurrent();
     const date = toLocalDateKey();
     const title = workoutTitle ?? workoutName(exercises);
-    addSession(buildSession(`session-${Date.now()}`, title));
+    const session = buildSession(`session-${Date.now()}`, title);
+    addSession(session);
+    if (settings.saveToHealthConnect) {
+      const end = new Date();
+      saveWorkoutToHealthConnect({
+        id: session.id,
+        title: session.name,
+        notes: session.exercises
+          .map((e) => `${e.name}: ${(e.setLog ?? []).filter((set) => set.completed || set.reps > 0).map((set) => (set.weight > 0 ? `${set.weight}×${set.reps}` : `${set.reps}`)).join(', ')}`)
+          .join('\n')
+          .slice(0, 1000),
+        start: new Date(end.getTime() - session.durationSeconds * 1000),
+        end,
+        activeKcal: estimateWorkoutCalories(session.durationSeconds, bodyWeight),
+      }).catch((error) => console.warn('Could not save the workout to Health Connect', error));
+    }
     if (saveAsRoutine) saveWorkoutSession(title);
     // Each exercise's best set today becomes "last time" for next time.
     exercises.forEach((exercise, index) => {
@@ -588,6 +630,24 @@ const resetWorkout = () => {
 
   const openSettings = () => {
     setSettingsVisible(true);
+  };
+
+  const toggleHealthConnect = async (on: boolean) => {
+    if (!on) {
+      setSettings((current) => ({ ...current, saveToHealthConnect: false }));
+      return;
+    }
+    const access = await requestWorkoutWriteAccess();
+    if (access === 'granted') {
+      setSettings((current) => ({ ...current, saveToHealthConnect: true }));
+      return;
+    }
+    Alert.alert(
+      'Health Connect',
+      access === 'unavailable'
+        ? "Health Connect isn't available on this phone."
+        : "Vyana wasn't allowed to save workouts. Allow it in Health Connect's settings. If you haven't installed the latest app build yet, install it first.",
+    );
   };
 
   /**
@@ -1467,6 +1527,7 @@ const resetWorkout = () => {
 
 return (
   <View style={styles.screen}>
+  {sessionActive ? <KeepScreenOn /> : null}
   <ScreenContainer>
     {renderActiveWorkout()}
 
@@ -1712,10 +1773,13 @@ return (
                   { label: 'Time', value: formatClock(elapsedSeconds), icon: 'clock-outline' as IconName },
                   { label: 'Sets done', value: String(summary.setsDone), icon: 'checkbox-marked-outline' as IconName },
                   { label: 'Volume', value: `${summary.volume.toLocaleString()} kg`, icon: 'weight-kilogram' as IconName },
+                  { label: 'kcal (est.)', value: `≈${estimateWorkoutCalories(elapsedSeconds, bodyWeight)}`, icon: 'fire' as IconName },
                 ].map((stat) => (
                   <View key={stat.label} style={styles.summaryStat}>
                     <MaterialCommunityIcons name={stat.icon} size={18} color={colors.primary} />
-                    <Text style={styles.summaryStatValue}>{stat.value}</Text>
+                    <Text style={styles.summaryStatValue} numberOfLines={1} adjustsFontSizeToFit>
+                      {stat.value}
+                    </Text>
                     <Text style={styles.summaryStatLabel}>{stat.label}</Text>
                   </View>
                 ))}
@@ -1847,6 +1911,25 @@ return (
                 ))}
               </View>
             </View>
+            {Platform.OS === 'android' ? (
+              <View style={styles.settingsBlock}>
+                <View style={styles.switchRow}>
+                  <View style={{ flex: 1, paddingRight: 12 }}>
+                    <Text style={styles.settingsLabel}>Save to Health Connect</Text>
+                    <Text style={styles.settingsHint}>
+                      Adds each finished workout, with an estimate of the calories it burned, so your other health apps see it.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={settings.saveToHealthConnect}
+                    onValueChange={(value) => void toggleHealthConnect(value)}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                    thumbColor={settings.saveToHealthConnect ? colors.text : colors.mutedText}
+                    accessibilityLabel="Save workouts to Health Connect"
+                  />
+                </View>
+              </View>
+            ) : null}
           </View>
         </View>
       </Modal>

@@ -1,3 +1,4 @@
+import { toLocalDateKey } from '../../utils/date';
 import { FITBUDDY_PROMPT } from '../../utils/fitBuddyPrompt';
 import { getChatProviders, trimHistory, type ChatProvider, type FitBuddyChatMessage } from '../aiProviders';
 import { AGENT_TOOLS, ToolInputError, type AgentActionRecord, type AgentTool } from './tools';
@@ -67,6 +68,9 @@ export function agentInstructions(now: Date) {
     '- When the user says they ate or drank something, call log_food with each item\'s simple name, amount and unit as they said it ("2 rotis" = amount 2, unit piece; "250 gm rice" = 250 g; "a katori of dal" = 1 katori). The app works out calories and protein from its nutrition table; do not calculate them yourself.',
     '- Food is cooked unless they say raw or uncooked. If log_food asks for an estimate for an item it does not know, call it again with your best estimate for the whole amount.',
     '- After logging food, say what was logged with its calories and protein (from the tool result), and how their protein compares with their goal.',
+    '- When the user says they did exercises, call log_workout ("3 sets of squats, 60 kg × 8" = sets 3, reps 8, weight_kg 60; set_list if sets differed; pounds × 0.4536; date for an earlier day). Not for workouts they only plan. Then mention anything that went up or set a record.',
+    '- For questions about past workouts, lifts or progress, call get_workouts.',
+    '- For a workout plan, call create_workout_plan with exercises fitting their goal, level, equipment and injuries, then say it is in Gym → My Routines.',
     '- After acting, reply in one or two short sentences saying what you did. No tables or long lists.',
     '- Only claim an action happened if its tool result says so. If a tool returns an error, fix the input and try again, or tell the user.',
   ].join('\n');
@@ -171,6 +175,16 @@ export function correctTaskArgs(input: Record<string, unknown>, request: string)
   }
 }
 
+/**
+ * "Yesterday I did 4 sets of pull-ups" logged without a date would land on today. Only fills a
+ * date the model left out; a date it gave is kept.
+ */
+export function correctWorkoutArgs(input: Record<string, unknown>, request: string, now = new Date()) {
+  if (input.date) return;
+  const offset = /\bday before yesterday\b/i.test(request) ? -2 : /\b(?:yesterday|last night)\b/i.test(request) ? -1 : 0;
+  if (offset) input.date = toLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+}
+
 // ─── Running a tool ───────────────────────────────────────────────────────────
 
 async function runToolCall(
@@ -197,6 +211,7 @@ async function runToolCall(
   try {
     const input = args as Record<string, unknown>;
     if (call.name === 'add_task') correctTaskArgs(input, request);
+    if (call.name === 'log_workout') correctWorkoutArgs(input, request);
     const result = await tool.run(input);
     if (result.action) {
       const action: AgentAction = { id: call.id, ...result.action };

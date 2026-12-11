@@ -6,7 +6,11 @@ import {
   aggregateRecord,
   aggregateGroupByPeriod,
   getSdkStatus,
+  insertRecords,
+  ExerciseType,
+  RecordingMethod,
   SdkAvailabilityStatus,
+  type HealthConnectRecord,
 } from 'react-native-health-connect';
 
 import { toLocalDateKey } from '../utils/date';
@@ -259,6 +263,81 @@ export async function getStepHistory(days: number = 7): Promise<StepRecord[]> {
     const date = toLocalDateKey(new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + i));
     return { date, steps: stepsByDate.get(date) ?? 0 };
   });
+}
+
+// ─── Saving workouts ──────────────────────────────────────────────────────────
+
+const WORKOUT_PERMISSIONS = [
+  { accessType: 'write', recordType: 'ExerciseSession' },
+  { accessType: 'write', recordType: 'ActiveCaloriesBurned' },
+] as const;
+
+const canWriteWorkouts = (granted: Awaited<ReturnType<typeof getGrantedPermissions>>) =>
+  granted.some((p) => 'recordType' in p && p.recordType === 'ExerciseSession' && p.accessType === 'write');
+
+export type WorkoutWriteAccess = 'granted' | 'denied' | 'unavailable';
+
+/**
+ * Asks to save workouts in Health Connect (its permission screen opens). 'denied' also covers an
+ * app build made before these permissions were declared: Health Connect can't grant them then.
+ */
+export async function requestWorkoutWriteAccess(): Promise<WorkoutWriteAccess> {
+  if (Platform.OS !== 'android') return 'unavailable';
+  try {
+    if (!isInitialized && !(await initHealthConnect())) return 'unavailable';
+    await requestPermission([...WORKOUT_PERMISSIONS]);
+    return canWriteWorkouts(await getGrantedPermissions()) ? 'granted' : 'denied';
+  } catch (error) {
+    console.warn('[HealthConnect] Workout permission request failed:', error);
+    return 'denied';
+  }
+}
+
+export type HealthWorkout = {
+  /** The workout's id in Vyana, so saving it twice updates one record instead of adding two. */
+  id: string;
+  title: string;
+  /** The exercises and sets, shown in other health apps. */
+  notes?: string;
+  start: Date;
+  end: Date;
+  /** Estimated energy burned on top of resting (see workoutCalories). */
+  activeKcal: number;
+};
+
+/**
+ * Saves a finished workout as a strength-training session, with its estimated active calories.
+ * Returns false, without asking, when it can't: no permission, no Health Connect, or a workout
+ * under a minute long.
+ */
+export async function saveWorkoutToHealthConnect(workout: HealthWorkout): Promise<boolean> {
+  if (Platform.OS !== 'android' || workout.end.getTime() - workout.start.getTime() < 60_000) return false;
+  if (!isInitialized && !(await initHealthConnect())) return false;
+  if (!canWriteWorkouts(await getGrantedPermissions())) return false;
+
+  const startTime = workout.start.toISOString();
+  const endTime = workout.end.toISOString();
+  const metadata = (suffix: string) => ({
+    clientRecordId: `vyana-${workout.id}${suffix}`,
+    clientRecordVersion: 1,
+    recordingMethod: RecordingMethod.RECORDING_METHOD_ACTIVELY_RECORDED,
+  });
+  const records: HealthConnectRecord[] = [
+    {
+      recordType: 'ExerciseSession',
+      exerciseType: ExerciseType.STRENGTH_TRAINING,
+      title: workout.title,
+      notes: workout.notes,
+      startTime,
+      endTime,
+      metadata: metadata(''),
+    },
+  ];
+  if (workout.activeKcal > 0) {
+    records.push({ recordType: 'ActiveCaloriesBurned', energy: { value: workout.activeKcal, unit: 'kilocalories' }, startTime, endTime, metadata: metadata('-kcal') });
+  }
+  await insertRecords(records);
+  return true;
 }
 
 /**
