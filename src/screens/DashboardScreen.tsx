@@ -1,9 +1,9 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, ImageBackground, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
+import { AppState, Dimensions, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
+import { Card, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import Svg, { Circle, G, Line } from 'react-native-svg';
 
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,18 +16,7 @@ import { ChartToggle } from '../components/ChartToggle';
 import { HealthConnectBanner } from '../components/HealthConnectBanner';
 import { colors, radius, spacing } from '../constants/theme';
 import { useWorkoutStore } from '../store/useWorkoutStore';
-import { useRoutineStore } from '../store/useRoutineStore';
-import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
-import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
-import { curatedWorkoutPlans } from '../data/workoutPlans';
-import { agentAvailable } from '../services/agent/agent';
-import { FoodTodayCard, UpNextCard, WorkoutTodayCard, type WorkoutToday } from '../components/home/TodayCards';
 import { bodyWeightKg, estimateWorkoutCalories } from '../utils/workoutCalories';
-import { isDoneOn } from '../utils/routineSchedule';
-import { mealSlots, todayTasks, WATER_GOAL_GLASSES, type MealSlot } from '../utils/today';
-import { nextPlanDay, setsOf, weekSummary } from '../utils/workoutProgress';
-import { fromPlanDay } from '../utils/workoutStart';
-import type { RoutineTask } from '../types/models';
 
 // Time-based background images
 const morningImg = require('../../assets/morning.png');
@@ -38,6 +27,7 @@ const nightImg = require('../../assets/night.png');
 // Metric card background images
 const stepImg = require('../../assets/step.png');
 const calorieImg = require('../../assets/calorie.png');
+const proteinImg = require('../../assets/protein.png');
 const sleepImg = require('../../assets/sleep.png');
 
 function getTimeBasedImage(date: Date) {
@@ -63,6 +53,7 @@ import { CaloriesModal } from '../components/modals/CaloriesModal';
 import { ProteinModal } from '../components/modals/ProteinModal';
 import { SleepModal } from '../components/modals/SleepModal';
 import { WeatherModal } from '../components/modals/WeatherModal';
+import { agentAvailable } from '../services/agent/agent';
 import { useStepTracker } from '../hooks/useStepTracker';
 import {
   getOrCreateTodayMetrics,
@@ -74,15 +65,13 @@ import {
   insertSleepLog,
   deleteSleepLog,
   getSleepLogsByDateWithId,
-  getWaterGlasses,
-  getProteinHistory,
-  setWaterGlasses,
   updateTodayMetrics,
   type MealLogEntry,
   type DailyMetrics,
-  type DailyProteinSummary,
   type SleepLogEntry,
 } from '../services/offlineDatabase';
+
+const { height: screenHeight } = Dimensions.get('window');
 
 function getWeatherIconName(condition: string | undefined): keyof typeof MaterialCommunityIcons.glyphMap {
   if (!condition) return 'weather-partly-cloudy';
@@ -100,13 +89,11 @@ function getWeatherIconName(condition: string | undefined): keyof typeof Materia
   return 'weather-partly-cloudy';
 }
 
-/** What a meal's "Log …" starts the chat message with. */
-const MEAL_DRAFTS: Record<MealSlot['type'], string> = {
-  breakfast: 'For breakfast I had ',
-  lunch: 'For lunch I had ',
-  snack: 'As a snack I had ',
-  dinner: 'For dinner I had ',
-  other: 'I ate ',
+const getQuoteFontSize = (text: string) => {
+  if (text.length <= 48) return 18;
+  if (text.length <= 68) return 16;
+  if (text.length <= 88) return 14;
+  return 12;
 };
 
 export function DashboardScreen() {
@@ -309,12 +296,12 @@ const navigation = useNavigation<any>();
   // Today's gym workouts with an estimate of what they burned, for the Calories details.
   const sessions = useWorkoutStore((state) => state.sessions);
   const [bodyWeight, setBodyWeight] = useState<number | null>(null);
-  const [waterGlasses, setWaterGlassesState] = useState(0);
-  const [proteinHistory, setProteinHistory] = useState<DailyProteinSummary[]>([]);
-  const tasks = useRoutineStore((state) => state.tasks);
-  const toggleTask = useRoutineStore((state) => state.toggleTask);
-  const customPlans = useWorkoutPlanStore((state) => state.customPlans);
-  const requestWorkoutStart = useWorkoutStartStore((state) => state.start);
+  useEffect(() => {
+    if (!caloriesModalVisible) return;
+    getUserProfile()
+      .then((profile) => setBodyWeight(bodyWeightKg(profile)))
+      .catch(() => setBodyWeight(null));
+  }, [caloriesModalVisible]);
   
   const { quote, accentColor, quoteBackground } = useMemo(() => {
     const quoteIndex = Math.floor(Math.random() * motivationalQuotes.length);
@@ -327,6 +314,7 @@ const navigation = useNavigation<any>();
     };
   }, []);
 
+  const quoteFontSize = getQuoteFontSize(quote);
   const [now, setNow] = useState(() => new Date());
   const [weather, setWeather] = useState<Awaited<ReturnType<typeof getDashboardWeather>>>(null);
   const [dailyMetrics, setDailyMetrics] = useState<DailyMetrics | null>(null);
@@ -340,6 +328,7 @@ const navigation = useNavigation<any>();
   const {
     steps: trackedSteps,
     calories: trackedCalories,
+    lastUpdated: trackerUpdatedAt,
     distanceKm: trackedDistance,
     stepHistory,
     historyLoading,
@@ -387,14 +376,11 @@ const navigation = useNavigation<any>();
   const loadTodayData = useCallback(async () => {
     const request = ++loadRequest.current;
     try {
-      const [metrics, meals, sleepTotal, sleepLogs, water, profile, history] = await Promise.all([
+      const [metrics, meals, sleepTotal, sleepLogs] = await Promise.all([
         getOrCreateTodayMetrics(),
         getMealLogsByDate(),
         getTotalSleepByDate(),
         getSleepLogsByDateWithId(),
-        getWaterGlasses(),
-        getUserProfile().catch(() => null),
-        getProteinHistory(7).catch(() => []),
       ]);
       // Only the newest load may update the screen (an older one could finish later).
       if (request !== loadRequest.current) return;
@@ -402,9 +388,6 @@ const navigation = useNavigation<any>();
       setTodayMeals(meals);
       setTodaySleepTotal(sleepTotal);
       setTodaySleepLogs(sleepLogs);
-      setWaterGlassesState(water);
-      setBodyWeight(bodyWeightKg(profile));
-      setProteinHistory(history);
     } catch (error) {
       console.warn("[Dashboard] Could not load today's data:", error);
     }
@@ -478,43 +461,6 @@ const navigation = useNavigation<any>();
     await syncSleep();
   };
 
-  // ─── Today cards ──────────────────────────────────────────────────────────
-  const handleToggleTask = (task: RoutineTask) => {
-    const checked = !isDoneOn(task, todayKey);
-    toggleTask(task.id, todayKey);
-    const feedback =
-      Platform.OS === 'android'
-        ? Haptics.performAndroidHapticsAsync(checked ? Haptics.AndroidHaptics.Toggle_On : Haptics.AndroidHaptics.Toggle_Off)
-        : Haptics.selectionAsync();
-    feedback.catch(() => {});
-  };
-
-  const startTodaysWorkout = () => {
-    if (planToday) requestWorkoutStart(fromPlanDay(planToday.plan, planToday.plan.days[planToday.dayIndex]));
-    navigation.navigate('Gym');
-  };
-
-  /** Food is logged in the chat, which works out calories and protein; without it, by hand. */
-  const logFood = (meal: MealSlot['type'] | null) => {
-    if (!agentAvailable()) {
-      setProteinModalVisible(true);
-      return;
-    }
-    navigation.navigate('AIChat', { draft: MEAL_DRAFTS[meal ?? 'other'] });
-  };
-
-  const changeWater = async (by: number) => {
-    const next = Math.max(0, waterGlasses + by);
-    if (next === waterGlasses) return;
-    setWaterGlassesState(next);
-    Haptics.selectionAsync().catch(() => {});
-    try {
-      setWaterGlassesState(await setWaterGlasses(next));
-    } catch (error) {
-      console.warn('[Dashboard] Could not save water:', error);
-    }
-  };
-
   // updateGoals also saves to SQLite, so these survive a restart and reach the AI coach.
   const handleSaveGoal = (metric: string, newGoal: number) => {
     if (metric === 'steps') updateGoals({ stepGoal: newGoal });
@@ -527,11 +473,11 @@ const navigation = useNavigation<any>();
   const name = firstNameOf(user) || 'Champion';
   const steps = trackedSteps > 0 ? trackedSteps : (dailyMetrics?.steps ?? 0);
   const stepGoal = user?.stepGoal ?? 0;
-  const caloriesEaten = trackedCalories > 0 ? trackedCalories : (dailyMetrics?.caloriesBurnt ?? 0);
+  const liveBurn = healthConnected && trackerUpdatedAt && toLocalDateKey(trackerUpdatedAt) === todayKey ? trackedCalories : null;
+  const savedBurn = dailyMetrics?.date === todayKey && dailyMetrics.caloriesBurnt > 0 ? dailyMetrics.caloriesBurnt : null;
+  const caloriesBurned = liveBurn ?? savedBurn;
   const calorieGoal = user?.calorieGoal ?? 0;
   const protein = todayMeals.reduce((sum, m) => sum + m.protein_grams, 0);
-  // Calories from food logged in chat (meals added by hand only record protein).
-  const caloriesFromFood = Math.round(todayMeals.reduce((sum, m) => sum + (m.calories ?? 0), 0));
   const proteinGoal = user?.proteinGoal ?? 0;
   const sleepHours = todaySleepTotal;
   const sleepGoal = user?.sleepGoal ?? 0;
@@ -546,32 +492,10 @@ const navigation = useNavigation<any>();
   const suffix = motivatingSuffixes[now.getDate() % motivatingSuffixes.length];
   
   const stepsProgress = toPercent(steps, stepGoal);
-  const caloriesProgress = toPercent(caloriesEaten, calorieGoal);
+  const caloriesProgress = caloriesBurned !== null && calorieGoal > 0 ? toPercent(caloriesBurned, calorieGoal) : undefined;
   const proteinProgress = toPercent(protein, proteinGoal);
   const sleepProgress = toPercent(sleepHours, sleepGoal);
   const timeImage = getTimeBasedImage(now);
-
-  const tasksToday = todayTasks(tasks, todayKey, now);
-  const slots = mealSlots(todayMeals, now);
-  const week = weekSummary(sessions, now);
-  const sessionToday = sessions.find((session) => session.date === todayKey);
-  const planToday = sessionToday ? null : nextPlanDay(sessions, [...customPlans, ...curatedWorkoutPlans]);
-  const workoutToday: WorkoutToday = sessionToday
-    ? {
-        kind: 'done',
-        name: sessionToday.name,
-        minutes: Math.round(sessionToday.durationSeconds / 60),
-        sets: sessionToday.exercises.reduce((sum, exercise) => sum + setsOf(exercise).length, 0),
-        kcal: estimateWorkoutCalories(sessionToday.durationSeconds, bodyWeight),
-      }
-    : planToday
-      ? {
-          kind: 'plan',
-          planName: planToday.plan.name,
-          dayName: planToday.plan.days[planToday.dayIndex].dayName,
-          exercises: planToday.plan.days[planToday.dayIndex].exercises.length,
-        }
-      : { kind: 'none' };
 
   return (
     <ScreenContainer edgeToEdge>
@@ -591,50 +515,94 @@ const navigation = useNavigation<any>();
         </ImageBackground>
 
         <View style={styles.heroBannerContent}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.hero}>
-              <Text variant="headlineSmall" style={styles.greeting}>
-                {timeGreeting}
+          <View style={styles.hero}>
+            <Text variant="headlineSmall" style={styles.greeting}>
+              {timeGreeting}
+            </Text>
+            <Text variant="bodyMedium" style={[styles.motivation, { color: accentColor }]}>
+              {suffix}
+            </Text>
+            <Text variant="bodyMedium" style={styles.dateText}>
+              {formatCompactDate(new Date())}
+            </Text>
+          </View>
+
+          <Card
+            style={[
+              styles.quoteCard,
+              { maxHeight: screenHeight * 0.2, backgroundColor: quoteBackground, borderColor: `${accentColor}33` },
+            ]}
+            mode="contained"
+          >
+            <Text
+              variant="titleMedium"
+          style={[styles.quoteText, { fontSize: quoteFontSize, color: accentColor }]}
+          numberOfLines={2}
+          adjustsFontSizeToFit
+          minimumFontScale={0.72}
+        >
+          “{quote}”
+        </Text>
+      </Card>
+
+      <View style={styles.clockWeatherRow}>
+        <Pressable onPress={() => navigation.navigate('Pomodoro')}>
+          <Card style={[styles.clockCard, { borderColor: `${accentColor}33` }]} mode="contained">
+            <AnalogClock date={now} accentColor={accentColor} />
+          </Card>
+        </Pressable>
+
+        <Pressable onPress={() => weather && setWeatherModalVisible(true)} style={{ flex: 1 }}>
+        <Card style={[styles.weatherCard, { borderColor: `${accentColor}22` }]} mode="contained">
+          <View style={styles.weatherTopRow}>
+            <View style={styles.weatherTempBlock}>
+              <Text style={[styles.weatherTemp, { color: accentColor }]}>
+                {weather ? `${Math.round(weather.temperature)}°` : '--'}
               </Text>
-              <Text style={styles.dateText}>
-                {formatCompactDate(now)} · <Text style={[styles.motivation, { color: accentColor }]}>{suffix}</Text>
+              <Text style={styles.weatherCondition} numberOfLines={1}>
+                {weather?.condition ?? 'Loading...'}
               </Text>
             </View>
-            <Pressable
-              onPress={() => weather && setWeatherModalVisible(true)}
-              style={[styles.weatherChip, { borderColor: `${accentColor}33` }]}
-              accessibilityRole="button"
-              accessibilityLabel={weather ? `${Math.round(weather.temperature)} degrees, ${weather.condition}. Open weather` : 'Weather loading'}
-            >
-              <MaterialCommunityIcons name={getWeatherIconName(weather?.condition)} size={22} color={accentColor} />
-              <View>
-                <Text style={styles.weatherTemp}>{weather ? `${Math.round(weather.temperature)}°` : '--'}</Text>
-                <Text style={styles.weatherSub} numberOfLines={1}>
-                  {weather?.aqi != null ? `AQI ${weather.aqi}` : weather?.condition ?? ' '}
-                </Text>
-              </View>
-            </Pressable>
+            <MaterialCommunityIcons
+              name={getWeatherIconName(weather?.condition)}
+              size={32}
+              color={accentColor}
+              style={{ opacity: 0.9 }}
+            />
           </View>
-          <Text style={[styles.quoteLine, { color: accentColor }]} numberOfLines={2}>
-            “{quote}”
-          </Text>
+
+          <View style={styles.weatherLocationRow}>
+            <MaterialCommunityIcons name="map-marker" size={9} color={colors.mutedText} />
+            <Text style={styles.weatherLocation} numberOfLines={1}>
+              {weather?.locationName ?? 'Your location'}
+            </Text>
+          </View>
+
+          <View style={styles.weatherGrid}>
+            <View style={styles.weatherChip}>
+              <Text style={[styles.chipValue, { color: accentColor }]}>
+                {weather?.aqi ?? '--'}
+              </Text>
+              <Text style={styles.chipLabel}>AQI</Text>
+            </View>
+            <View style={styles.weatherChipDivider} />
+            <View style={styles.weatherChip}>
+              <Text style={[styles.chipValue, { color: accentColor }]}>
+                {weather ? `${Math.round(weather.rainProbability)}%` : '--'}
+              </Text>
+              <Text style={styles.chipLabel}>Rain</Text>
+            </View>
+          </View>
+        </Card>
+        </Pressable>
+      </View>
+
         </View>
       </View>
 
-      <View style={styles.todayStack}>
-        <UpNextCard summary={tasksToday} onToggle={handleToggleTask} onOpen={() => navigation.navigate('Routine')} />
-        <WorkoutTodayCard workout={workoutToday} streakWeeks={week.streakWeeks} onStart={startTodaysWorkout} onOpen={() => navigation.navigate('Gym')} />
-        <FoodTodayCard
-          slots={slots}
-          kcal={caloriesFromFood}
-          protein={protein}
-          proteinGoal={proteinGoal}
-          onLog={logFood}
-          onOpenProtein={() => setProteinModalVisible(true)}
-        />
-      </View>
-
-      <SectionHeader title="Activity" />
+      <SectionHeader
+        title="Today"
+      />
 
       {/* Health Connect connection banner */}
       {!healthConnected && (
@@ -646,6 +614,41 @@ const navigation = useNavigation<any>();
         />
       )}
 
+      {/* <View style={styles.metricsGrid}>
+        <MetricCard
+          title="Steps"
+          value={steps.toLocaleString()}
+          subtitle={`${stepGoal.toLocaleString()} goal`}
+          footer={`${Math.round(stepsProgress * 100)}% complete`}
+          progress={stepsProgress}
+        />
+        <MetricCard
+          title="Calories"
+          value={caloriesBurned?.toLocaleString() ?? '—'}
+          subtitle={`${calorieGoal.toLocaleString()} target`}
+          accent={colors.secondary}
+          footer={`${Math.round(caloriesProgress * 100)}% of target`}
+          progress={caloriesProgress}
+        />
+      </View>
+
+      <View style={styles.metricsGrid}>
+        <MetricCard
+          title="Protein"
+          value={`${protein}g`}
+          subtitle={`${proteinGoal}g goal`}
+          footer={`${Math.round(proteinProgress * 100)}% complete`}
+          progress={proteinProgress}
+        />
+        <MetricCard
+          title="Sleep"
+          value={`${sleepHours}h`}
+          subtitle={`${sleepGoal}h goal`}
+          accent={colors.secondary}
+          footer={`${Math.round(sleepProgress * 100)}% complete`}
+          progress={sleepProgress}
+        />
+      </View> */}
       <View style={styles.metricsGrid}>
         <MetricCard
           title="Steps"
@@ -658,10 +661,10 @@ const navigation = useNavigation<any>();
         />
         <MetricCard
           title="Calories"
-          value={caloriesEaten.toLocaleString()}
+          value={caloriesBurned?.toLocaleString() ?? '—'}
           subtitle={`${calorieGoal.toLocaleString()} target`}
           accent={colors.secondary}
-          footer={`${Math.round(caloriesProgress * 100)}% of target`}
+          footer={caloriesProgress === undefined ? undefined : `${Math.round(caloriesProgress * 100)}% of target`}
           progress={caloriesProgress}
           onPress={() => setCaloriesModalVisible(true)}
           backgroundImage={calorieImg}
@@ -670,25 +673,23 @@ const navigation = useNavigation<any>();
 
       <View style={styles.metricsGrid}>
         <MetricCard
+          title="Protein"
+          value={`${protein}g`}
+          subtitle={`${proteinGoal}g goal`}
+          footer={`${Math.round(proteinProgress * 100)}% complete`}
+          progress={proteinProgress}
+          onPress={() => setProteinModalVisible(true)}
+          backgroundImage={proteinImg}
+        />
+        <MetricCard
           title="Sleep"
           value={`${sleepHours}h`}
           subtitle={`${sleepGoal}h goal`}
           accent={colors.secondary}
-          footer={sleepHours > 0 ? `${Math.round(sleepProgress * 100)}% complete` : 'Tap to log sleep'}
+          footer={`${Math.round(sleepProgress * 100)}% complete`}
           progress={sleepProgress}
           onPress={() => setSleepModalVisible(true)}
           backgroundImage={sleepImg}
-        />
-        <MetricCard
-          title="Water"
-          value={String(waterGlasses)}
-          subtitle={`of ${WATER_GOAL_GLASSES} glasses`}
-          accent="#38BDF8"
-          footer={waterGlasses === 0 ? 'Tap to add a glass' : 'Tap +1 · hold −1'}
-          progress={waterGlasses / WATER_GOAL_GLASSES}
-          onPress={() => void changeWater(1)}
-          onLongPress={() => void changeWater(-1)}
-          accessibilityLabel={`Water, ${waterGlasses} of ${WATER_GOAL_GLASSES} glasses. Tap to add a glass, hold to remove one.`}
         />
       </View>
 
@@ -722,7 +723,6 @@ const navigation = useNavigation<any>();
         steps={steps}
         stepGoal={stepGoal}
         distanceKm={trackedDistance}
-        caloriesFromSteps={trackedCalories}
         stepHistory={stepHistory}
         historyLoading={historyLoading}
         onToggleDays={(days) => loadHistory(days)}
@@ -731,9 +731,16 @@ const navigation = useNavigation<any>();
       <CaloriesModal
         visible={caloriesModalVisible}
         onClose={() => setCaloriesModalVisible(false)}
-        totalCalories={caloriesEaten}
+        totalCalories={caloriesBurned}
+        source={liveBurn === null ? 'Saved daily total' : 'Health Connect'}
+        meals={todayMeals.filter(entry => entry.date === todayKey)}
+        date={todayKey}
+        onMealSaved={syncProtein}
+        onLogFood={agentAvailable() ? () => {
+          setCaloriesModalVisible(false);
+          navigation.navigate('AIChat', { draft: 'Log my meal: ' });
+        } : undefined}
         calorieGoal={calorieGoal}
-        caloriesFromSteps={trackedCalories}
         workouts={todaysWorkouts}
         onSaveGoal={(val) => handleSaveGoal('calories', val)}
       />
@@ -743,7 +750,6 @@ const navigation = useNavigation<any>();
         proteinTotal={protein}
         proteinGoal={proteinGoal}
         todayMeals={todayMeals}
-        history={proteinHistory}
         onAddProtein={handleAddProtein}
         onAddMeal={handleAddMeal}
         onDeleteMeal={handleDeleteMeal}
@@ -769,36 +775,14 @@ const navigation = useNavigation<any>();
 }
 
 const styles = StyleSheet.create({
-  todayStack: {
-    gap: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  quoteLine: {
-    fontFamily: 'Poppins_500Medium',
-    fontStyle: 'italic',
-    fontSize: 13,
-    lineHeight: 19,
-    opacity: 0.9,
-  },
-  weatherSub: {
-    color: colors.mutedText,
-    fontFamily: 'Poppins_400Regular',
-    fontSize: 10,
-    maxWidth: 72,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-  },
   heroBannerWrapper: {
     position: 'relative',
     marginHorizontal: -spacing.lg,
     marginTop: -spacing.lg,
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg,
+    paddingBottom: spacing.xl,
     overflow: 'hidden',
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
   heroBannerImage: {
     position: 'absolute',
@@ -824,39 +808,196 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   hero: {
-    flex: 1,
-    gap: 2,
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+    paddingVertical: spacing.xl,
   },
   greeting: {
     color: colors.text,
+    fontWeight: '700',
     fontFamily: 'Poppins_700Bold',
+    textAlign: 'center',
     fontSize: 22,
     lineHeight: 28,
   },
   motivation: {
+    color: colors.primary,
     fontFamily: 'Poppins_600SemiBold',
-    fontSize: 13,
+    textAlign: 'center',
+    fontSize: 14,
+    letterSpacing: 0.3,
   },
   dateText: {
     color: colors.mutedText,
-    fontFamily: 'Poppins_400Regular',
-    fontSize: 13,
+    textAlign: 'center',
+  },
+  clockWeatherRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  clockCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    backgroundColor: 'rgba(174, 112, 112, 0.02)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 112,
+    maxHeight: 112,
+  },
+  weatherCard: {
+    flex: 1,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    minHeight: 112,
+    maxHeight: 112,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  analogClock: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  analogFace: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 999,
+  },
+  clockTick: {
+    position: 'absolute',
+    width: 1,
+    borderRadius: 999,
+  },
+  centerDot: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: colors.text,
+    zIndex: 5,
+  },
+  hand: {
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    borderRadius: 999,
+    zIndex: 4,
+  },
+  hourHand: {
+    width: 3,
+    height: 16,
+    marginLeft: -1.5,
+    marginTop: -16,
+  },
+  minuteHand: {
+    width: 2,
+    height: 22,
+    marginLeft: -1,
+    marginTop: -22,
+  },
+  secondHand: {
+    width: 1,
+    height: 24,
+    marginLeft: -0.5,
+    marginTop: -24,
+  },
+  weatherTime: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 14,
+    lineHeight: 16,
+  },
+  weatherTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  weatherTempBlock: {
+    gap: 0,
   },
   weatherTemp: {
-    color: colors.text,
-    fontFamily: 'Poppins_600SemiBold',
-    fontSize: 15,
-    lineHeight: 18,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 26,
+    lineHeight: 30,
   },
-  weatherChip: {
+  weatherCondition: {
+    color: colors.text,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 10,
+    opacity: 0.85,
+  },
+  weatherLocation: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 9,
+    flex: 1,
+  },
+  weatherLocationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radius.md,
+    gap: 3,
+    marginTop: 2,
+  },
+  weatherGrid: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 6,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: radius.sm,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+  },
+  weatherChip: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  weatherChipDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  chipValue: {
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 12,
+    lineHeight: 14,
+  },
+  chipLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 8,
+    marginTop: 1,
+  },
+  quoteCard: {
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     borderWidth: 1,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 6,
+    justifyContent: 'center',
+  },
+  quoteText: {
+    lineHeight: 22,
+    fontFamily: 'Poppins_400Regular',
+    textAlign: 'center',
+    width: '100%',
+    includeFontPadding: false,
   },
   metricsGrid: {
     flexDirection: 'row',
@@ -882,4 +1023,98 @@ function getTimeBasedGreeting(date: Date) {
   if (hour >= 5 && hour < 12) return 'Good Morning';
   if (hour >= 12 && hour < 17) return 'Good Afternoon';
   return 'Good Evening';
+}
+
+function AnalogClock({ date, accentColor }: { date: Date; accentColor: string }) {
+  const size = 76;
+  const center = size / 2;
+  const [frameDate, setFrameDate] = useState(date);
+
+  useEffect(() => {
+    let frameId = 0;
+
+    const loop = () => {
+      setFrameDate(new Date());
+      frameId = requestAnimationFrame(loop);
+    };
+
+    frameId = requestAnimationFrame(loop);
+
+    return () => cancelAnimationFrame(frameId);
+  }, []);
+
+  const secondRotation = getSecondRotation(frameDate);
+  const minuteRotation = getMinuteRotation(frameDate);
+  const hourRotation = getHourRotation(frameDate);
+
+  return (
+    <View style={styles.analogClock}>
+      <Svg width={size} height={size}>
+        <Circle
+          cx={center}
+          cy={center}
+          r={center - 1}
+          fill={`${accentColor}12`}
+          stroke={`${accentColor}45`}
+          strokeWidth={1}
+        />
+
+        {Array.from({ length: 12 }).map((_, index) => (
+          <G key={`tick-${index}`} transform={`rotate(${index * 30} ${center} ${center})`}>
+            <Line
+              x1={center}
+              y1={7}
+              x2={center}
+              y2={index % 3 === 0 ? 15 : 12}
+              stroke={index % 3 === 0 ? accentColor : colors.border}
+              strokeWidth={index % 3 === 0 ? 1.6 : 1}
+              strokeLinecap="round"
+            />
+          </G>
+        ))}
+
+        <G transform={`rotate(${hourRotation} ${center} ${center})`}>
+          <Line x1={center} y1={center} x2={center} y2={center - 14} stroke={colors.text} strokeWidth={2.4} strokeLinecap="round" />
+        </G>
+        <G transform={`rotate(${minuteRotation} ${center} ${center})`}>
+          <Line x1={center} y1={center} x2={center} y2={center - 20} stroke={colors.text} strokeWidth={1.8} strokeLinecap="round" opacity={0.85} />
+        </G>
+        <G transform={`rotate(${secondRotation} ${center} ${center})`}>
+          <Line x1={center} y1={center + 1} x2={center} y2={center - 22} stroke={accentColor} strokeWidth={1.15} strokeLinecap="round" />
+        </G>
+
+        <Circle cx={center} cy={center} r={2.5} fill={colors.text} />
+      </Svg>
+    </View>
+  );
+}
+
+function LiveDigitalClock() {
+  const [time, setTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTime(new Date());
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <Text variant="titleMedium" style={styles.weatherTime}>
+      {time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+    </Text>
+  );
+}
+
+function getSecondRotation(date: Date) {
+  return date.getSeconds() * 6 + date.getMilliseconds() * 0.006;
+}
+
+function getMinuteRotation(date: Date) {
+  return date.getMinutes() * 6 + date.getSeconds() * 0.1;
+}
+
+function getHourRotation(date: Date) {
+  return ((date.getHours() % 12) * 30) + date.getMinutes() * 0.5;
 }

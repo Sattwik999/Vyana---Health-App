@@ -21,7 +21,7 @@ export type UseStepTrackerResult = {
   /** Current step count for today */
   steps: number;
   /** Calories burned today from Health Connect */
-  calories: number;
+  calories: number | null;
   /** Distance in km today */
   distanceKm: number;
   /** Data source being used */
@@ -59,7 +59,7 @@ export type UseStepTrackerResult = {
 export function useStepTracker(historyDays: number = 7): UseStepTrackerResult {
   const [state, setState] = useState<StepTrackerState>({
     steps: 0,
-    calories: 0,
+    calories: null,
     distanceKm: 0,
     source: 'none',
     lastUpdated: null,

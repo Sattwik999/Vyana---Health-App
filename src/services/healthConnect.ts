@@ -225,9 +225,13 @@ export async function getTodayHealthSnapshot(): Promise<HealthSnapshot> {
     aggregateRecord({ recordType: 'Distance', timeRangeFilter }).catch(() => null),
   ]);
 
+  const kcal = calories?.ENERGY_TOTAL?.inKilocalories;
+  // The Android bridge also emits zero for an empty aggregate.
+  const hasEnergy = kcal != null && Number.isFinite(kcal) && (kcal > 0 || (kcal === 0 && !!calories?.dataOrigins?.length));
+
   return {
     steps: Math.round(steps.COUNT_TOTAL ?? 0),
-    calories: calories ? Math.round(calories.ENERGY_TOTAL?.inKilocalories ?? 0) : null,
+    calories: hasEnergy ? Math.round(kcal) : null,
     distanceKm: distance ? Math.round((distance.DISTANCE?.inMeters ?? 0) / 100) / 10 : null,
   };
 }

@@ -786,6 +786,40 @@ export async function getMealLogsByDate(date?: string): Promise<MealLogEntry[]> 
   );
 }
 
+export async function getLastBreakfast(beforeDate: string) {
+  const db = await getDatabase();
+  return db.getAllAsync<MealLogEntry>(
+    `SELECT * FROM MealLog WHERE meal_type = 'breakfast'
+       AND date = (SELECT MAX(date) FROM MealLog WHERE meal_type = 'breakfast' AND date < ?)
+     ORDER BY id`, [beforeDate],
+  );
+}
+
+export async function saveRepeatedBreakfast(items: MealLogEntry[], date: string) {
+  const db = await getDatabase();
+  if (!items.length || date !== getTodayDateKey()) throw new Error('Reopen breakfast for the current day.');
+  const loggedAt = new Date().toISOString();
+  db.withTransactionSync(() => {
+    if (db.getFirstSync("SELECT id FROM MealLog WHERE date = ? AND meal_type = 'breakfast' LIMIT 1", [date])) {
+      throw new Error('Breakfast is already logged for today.');
+    }
+    for (const item of items) {
+      db.runSync(
+        `INSERT INTO MealLog (meal_name, protein_grams, logged_at, date, grams, calories,
+          carbs_grams, fat_grams, fibre_grams, meal_type, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'breakfast', ?)`,
+        [item.meal_name, item.protein_grams, loggedAt, date, item.grams ?? null, item.calories ?? null,
+          item.carbs_grams ?? null, item.fat_grams ?? null, item.fibre_grams ?? null, item.source ?? null],
+      );
+    }
+    db.runSync(
+      `INSERT INTO DailyMetrics (date, protein_grams)
+       SELECT ?, SUM(protein_grams) FROM MealLog WHERE date = ?
+       ON CONFLICT(date) DO UPDATE SET protein_grams = excluded.protein_grams`, [date, date],
+    );
+  });
+}
+
 export async function deleteMealLog(id: number): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(`DELETE FROM MealLog WHERE id = ?`, [id]);

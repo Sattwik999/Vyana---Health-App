@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, View, StyleSheet, ImageBackground, TextInput } from 'react-native';
 import { GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import { Text, Button } from 'react-native-paper';
@@ -6,16 +6,21 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ProgressRing } from '../ProgressRing';
 import { colors, radius, spacing } from '../../constants/theme';
-import { calculateCalorieBreakdown } from '../../utils/metrics';
+import { CalorieFoodLog } from './CalorieFoodLog';
+import type { MealLogEntry } from '../../services/offlineDatabase';
 
 const calorieImg = require('../../../assets/calorie.png');
 
 type CaloriesModalProps = {
   visible: boolean;
   onClose: () => void;
-  totalCalories: number;
+  totalCalories: number | null;
   calorieGoal: number;
-  caloriesFromSteps: number;
+  source: string;
+  meals: MealLogEntry[];
+  date: string;
+  onMealSaved: () => Promise<void>;
+  onLogFood?: () => void;
   /** Today's gym workouts, with an estimate of what each burned. */
   workouts?: { name: string; minutes: number; kcal: number }[];
   onSaveGoal: (goal: number) => void;
@@ -26,12 +31,14 @@ export function CaloriesModal({
   onClose,
   totalCalories,
   calorieGoal,
-  caloriesFromSteps,
+  source, meals, date, onMealSaved, onLogFood,
   workouts = [],
   onSaveGoal,
 }: CaloriesModalProps) {
   const [goalInput, setGoalInput] = useState(calorieGoal.toString());
-  const { active, resting } = calculateCalorieBreakdown(totalCalories, caloriesFromSteps);
+  useEffect(() => {
+    if (visible) setGoalInput(calorieGoal.toString());
+  }, [visible, calorieGoal]);
 
   const handleSaveGoal = () => {
     const val = parseInt(goalInput, 10);
@@ -47,50 +54,25 @@ export function CaloriesModal({
             <LinearGradient colors={['rgba(0,0,0,0.4)', 'rgba(12,16,22,0.8)', colors.background]} locations={[0, 0.35, 0.65]} style={styles.bgVignette} />
           </ImageBackground>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             {/* Header */}
             <View style={styles.header}>
               <Text style={styles.title}>Calories</Text>
-              <Pressable onPress={onClose} style={styles.closeBtn}>
+              <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close calories" style={styles.closeBtn}>
                 <MaterialCommunityIcons name="close" size={22} color={colors.text} />
               </Pressable>
             </View>
 
-            {/* Ring + Breakdown */}
             <View style={styles.mainRow}>
-              <ProgressRing current={totalCalories} goal={calorieGoal} size={100} strokeWidth={10} accent={colors.secondary} label={`${totalCalories} kcal`} />
+              {totalCalories !== null && calorieGoal > 0 &&
+                <ProgressRing current={totalCalories} goal={calorieGoal} size={90} strokeWidth={8} accent={colors.secondary} label="burn goal" />}
               <View style={styles.statsCol}>
-                <View style={styles.statRow}>
-                  <MaterialCommunityIcons name="lightning-bolt" size={14} color={colors.secondary} />
-                  <Text style={styles.statText}>Active: {active} kcal</Text>
-                </View>
-                <View style={styles.statRow}>
-                  <MaterialCommunityIcons name="sleep" size={14} color={colors.mutedText} />
-                  <Text style={styles.statText}>Resting: {resting} kcal</Text>
-                </View>
-                <View style={styles.statRow}>
-                  <MaterialCommunityIcons name="target" size={14} color={colors.primary} />
-                  <Text style={styles.statText}>Goal: {calorieGoal} kcal</Text>
-                </View>
+                <Text style={styles.statText}>Calories burned</Text>
+                <Text style={styles.title}>{totalCalories === null ? 'No data today' : `${totalCalories.toLocaleString()} kcal`}</Text>
+                {totalCalories !== null && <Text style={styles.breakdownLabel}>{source} · activity and rest</Text>}
               </View>
             </View>
-
-            {/* Calorie Breakdown Card */}
-            <View style={styles.breakdownCard}>
-              <Text style={styles.breakdownTitle}>Breakdown</Text>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownLabel}>Active (from steps)</Text>
-                <Text style={[styles.breakdownValue, { color: colors.secondary }]}>{active} kcal</Text>
-              </View>
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownLabel}>Resting (BMR)</Text>
-                <Text style={[styles.breakdownValue, { color: colors.mutedText }]}>{resting} kcal</Text>
-              </View>
-              <View style={[styles.breakdownRow, { borderBottomWidth: 0 }]}>
-                <Text style={styles.breakdownLabel}>Total</Text>
-                <Text style={[styles.breakdownValue, { color: colors.text }]}>{totalCalories} kcal</Text>
-              </View>
-            </View>
+            {visible && <CalorieFoodLog key={date} date={date} meals={meals} onSaved={onMealSaved} onChat={onLogFood} />}
 
             {workouts.length > 0 ? (
               <View style={styles.breakdownCard}>
@@ -104,14 +86,14 @@ export function CaloriesModal({
                   </View>
                 ))}
                 <Text style={styles.workoutNote}>
-                  Estimated from workout time and your weight. The total above comes from Health Connect.
+                  Estimated from workout duration and body weight. Health Connect may already include these workouts.
                 </Text>
               </View>
             ) : null}
 
             {/* Inline Goal Setter */}
             <View style={styles.goalRow}>
-              <Text style={styles.goalLabel}>Daily Goal</Text>
+              <Text style={styles.goalLabel}>Daily burn goal (kcal)</Text>
               <TextInput
                 style={styles.goalInput}
                 value={goalInput}

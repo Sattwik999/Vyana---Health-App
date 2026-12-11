@@ -17,7 +17,6 @@ type StepsModalProps = {
   steps: number;
   stepGoal: number;
   distanceKm: number;
-  caloriesFromSteps: number;
   stepHistory: StepRecord[];
   historyLoading: boolean;
   onToggleDays: (days: number) => void;
@@ -30,7 +29,6 @@ export function StepsModal({
   steps,
   stepGoal,
   distanceKm,
-  caloriesFromSteps,
   stepHistory,
   historyLoading,
   onToggleDays,
@@ -68,10 +66,6 @@ export function StepsModal({
                 <View style={styles.statRow}>
                   <MaterialCommunityIcons name="map-marker-distance" size={14} color={colors.primary} />
                   <Text style={styles.statText}>{distanceKm.toFixed(2)} km</Text>
-                </View>
-                <View style={styles.statRow}>
-                  <MaterialCommunityIcons name="fire" size={14} color={colors.secondary} />
-                  <Text style={styles.statText}>{caloriesFromSteps} kcal burned</Text>
                 </View>
                 <View style={styles.statRow}>
                   <MaterialCommunityIcons name="flag-checkered" size={14} color={colors.mutedText} />

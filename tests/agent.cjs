@@ -17,6 +17,13 @@ const sqliteShim = {
     const db = rawDb;
     const bind = (p) => (p === undefined ? [] : Array.isArray(p) ? p : [p]);
     return {
+      withTransactionSync: (fn) => {
+        db.exec('BEGIN');
+        try { fn(); db.exec('COMMIT'); }
+        catch (error) { db.exec('ROLLBACK'); throw error; }
+      },
+      getFirstSync: (sql, p) => db.prepare(sql).get(...bind(p)),
+      runSync: (sql, p) => db.prepare(sql).run(...bind(p)),
       execAsync: async (sql) => db.exec(sql),
       runAsync: async (sql, p) => { const r = db.prepare(sql).run(...bind(p)); return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) }; },
       getAllAsync: async (sql, p) => db.prepare(sql).all(...bind(p)).map((r) => ({ ...r })),
@@ -349,6 +356,32 @@ const req = (p) => require(path.join(compiled, p));
   try { await logFood.run({ items: [{ name: 'rice', amount: 25, unit: 'kg' }] }); } catch (e) { tooBig = e.message; }
   check('silly amounts refused', /looks wrong/.test(tooBig), tooBig);
   check('meal picked from the time of day', tool('log_food') && ['breakfast', 'lunch', 'snack', 'dinner'].includes(req('services/agent/tools.js').mealForTime(new Date().getHours())));
+
+  section('Repeat breakfast from Calories');
+  const { breakfastPortion, resizeBreakfast } = req('services/nutrition/breakfast.js');
+  check('no repeat without a prior breakfast', (await db.getLastBreakfast(TODAY)).length === 0);
+  await logFood.run({ date: day(-3), meal: 'breakfast', items: [{ name: 'egg', amount: 1 }] });
+  await logFood.run({ date: day(-1), meal: 'breakfast', items: [
+    { name: 'roti', amount: 2, unit: 'piece' }, { name: 'curd', amount: 100, unit: 'g' },
+  ] });
+  const lastBreakfast = await db.getLastBreakfast(TODAY);
+  check('latest prior breakfast includes both portions', lastBreakfast.length === 2 && breakfastPortion(lastBreakfast[0]).amount === 2);
+  const changed = resizeBreakfast(lastBreakfast[0], 1);
+  check('two rotis become one with half the calories and weight', changed.grams === lastBreakfast[0].grams / 2 &&
+    changed.calories === Math.round(lastBreakfast[0].calories / 2) && breakfastPortion(changed).amount === 1);
+  const unchanged = resizeBreakfast(lastBreakfast[1], 100);
+  check('unchanged curd keeps its original nutrients', unchanged === lastBreakfast[1]);
+  let rolledBack = false;
+  try { await db.saveRepeatedBreakfast([changed, { ...unchanged, meal_name: null }], TODAY); } catch { rolledBack = true; }
+  check('failed repeat leaves no partial breakfast', rolledBack && (await mealsToday()).length === 0);
+  await db.saveRepeatedBreakfast([changed, unchanged], TODAY);
+  rows = await mealsToday();
+  check('today receives two fresh entries and the protein total', rows.length === 2 && rows.every(r => r.date === TODAY && r.meal_type === 'breakfast') &&
+    Math.abs((await db.getDailyMetrics(TODAY)).protein_grams - changed.protein_grams - unchanged.protein_grams) < 0.001);
+  let duplicate = false;
+  try { await db.saveRepeatedBreakfast(lastBreakfast, TODAY); } catch { duplicate = true; }
+  check('second confirmation cannot duplicate breakfast', duplicate && (await mealsToday()).length === 2);
+  check('original breakfast keeps the larger portion', (await db.getLastBreakfast(TODAY))[0].grams === lastBreakfast[0].grams);
 
   section('Exercise pictures and steps');
   const { EXERCISE_POSES } = req('data/exerciseImages.js');

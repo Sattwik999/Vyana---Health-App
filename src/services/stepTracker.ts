@@ -19,7 +19,7 @@ import { toLocalDateKey } from '../utils/date';
 
 export type StepTrackerState = {
   steps: number;
-  calories: number;
+  calories: number | null;
   distanceKm: number;
   source: 'health_connect' | 'none';
   /** Last successful read from Health Connect. */
@@ -40,7 +40,7 @@ const POLL_INTERVAL_MS = 15_000;
 
 let currentState: StepTrackerState = {
   steps: 0,
-  calories: 0,
+  calories: null,
   distanceKm: 0,
   source: 'none',
   lastUpdated: null,
@@ -57,7 +57,7 @@ let appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = 
 let isRunning = false;
 let healthConnectReady = false;
 let fetchInFlight: Promise<void> | null = null;
-let lastSaved = { dayKey: '', steps: -1, calories: -1 };
+let lastSaved: { dayKey: string; steps: number; calories: number | null } | null = null;
 
 // ─── Live steps between Health Connect syncs ──────────────────────────────────
 //
@@ -312,7 +312,7 @@ async function readHealthConnect(): Promise<void> {
         : { dayKey: today, offset };
 
     const steps = Math.max(sameDay ? currentState.steps : 0, snapshot.steps, liveEstimate(today));
-    const calories = snapshot.calories ?? (sameDay ? currentState.calories : 0);
+    const calories = snapshot.calories ?? (sameDay ? currentState.calories : null);
     const distanceKm = snapshot.distanceKm ?? (sameDay ? currentState.distanceKm : 0);
 
     stateDayKey = today;
@@ -329,8 +329,8 @@ async function readHealthConnect(): Promise<void> {
     notifyListeners();
 
     // Save to SQLite only when something changed, under today's local date.
-    if (lastSaved.dayKey !== today || lastSaved.steps !== steps || lastSaved.calories !== calories) {
-      await updateTodayMetrics({ date: today, steps, calories_burnt: calories });
+    if (lastSaved?.dayKey !== today || lastSaved.steps !== steps || lastSaved.calories !== calories) {
+      await updateTodayMetrics({ date: today, steps, calories_burnt: calories ?? undefined });
       lastSaved = { dayKey: today, steps, calories };
     }
   } catch (error: any) {
