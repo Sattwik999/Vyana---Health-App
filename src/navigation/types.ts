@@ -21,4 +21,6 @@ export type RootStackParamList = {
   /** 'history' lists every finished workout; otherwise the ones the user saved. */
   SavedWorkouts: { mode?: 'history' } | undefined;
   EditProfile: undefined;
+  /** One exercise's records, chart and history. */
+  ExerciseHistory: { name: string };
 };

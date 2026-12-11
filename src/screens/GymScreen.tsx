@@ -28,7 +28,10 @@ import { getStoredJson, setStoredJson } from '../services/offlineDatabase';
 import { cancelReminders, scheduleRestTimerAlert } from '../services/reminders';
 import type { SavedWorkoutSession, WorkoutSetRecord } from '../types/models';
 import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
-import { firstNumber, lastSetsFor } from '../utils/workoutStart';
+import { firstNumber, fromPlanDay, lastSetsFor } from '../utils/workoutStart';
+import { exerciseHistory, nextPlanDay, topLifts, weekSummary, type LoggedSet } from '../utils/workoutProgress';
+import { curatedWorkoutPlans } from '../data/workoutPlans';
+import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
 import { summarizeWorkout, type WorkoutSummaryData } from '../utils/workoutSummary';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
@@ -123,6 +126,7 @@ type ActiveWorkoutSnapshot = {
   minimized: boolean;
   /** "Push Pull Legs · Day 1 - Push" when started from a plan. */
   title?: string;
+  plan?: { id: string; day: number };
 };
 
 /** The saved workout in progress, if it can be read back. */
@@ -139,6 +143,7 @@ function readActiveWorkout(value: unknown): ActiveWorkoutSnapshot | null {
     exercises: saved.exercises,
     minimized: Boolean(saved.minimized),
     title: typeof saved.title === 'string' ? saved.title : undefined,
+    plan: saved.plan && typeof saved.plan.id === 'string' && typeof saved.plan.day === 'number' ? saved.plan : undefined,
   };
 }
 
@@ -157,6 +162,28 @@ const formatRest = (seconds: number) => `${Math.floor(seconds / 60)}:${String(se
 
 /** "60 kg × 8"; whole numbers without decimals. */
 const formatSet = (weight: number | string, reps: number | string) => `${Number(weight) || 0} kg × ${Number(reps) || 0}`;
+/** A set for display; bodyweight sets show reps only. */
+const liftText = ({ weight, reps }: LoggedSet) => (weight > 0 ? `${weight} kg × ${reps}` : `${reps} reps`);
+
+const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "today", "yesterday", "3 days ago", or "9 Dec". */
+function relativeDay(key: string) {
+  const [y, m, d] = key.split('-').map(Number);
+  const now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(y, m - 1, d).getTime()) / 86_400_000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  return `${d} ${SHORT_MONTHS[m - 1]}`;
+}
+
+/** 3305 → "3,305"; 12500 → "12.5k". */
+function formatKg(value: number) {
+  if (value >= 10000) return `${(value / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
 
 /** A name from the muscle groups trained: "Chest & Triceps workout". */
 function workoutName(exercises: WorkoutExerciseState[]) {
@@ -174,6 +201,16 @@ export function GymScreen() {
   const sessions = useWorkoutStore((state) => state.sessions);
   const startRequest = useWorkoutStartStore((state) => state.request);
   const clearStartRequest = useWorkoutStartStore((state) => state.clear);
+  const requestStart = useWorkoutStartStore((state) => state.start);
+  const customPlans = useWorkoutPlanStore((state) => state.customPlans);
+
+  // ── Progress on the landing ──
+  const todayKey = toLocalDateKey(new Date());
+  const upNext = useMemo(() => nextPlanDay(sessions, [...customPlans, ...curatedWorkoutPlans]), [sessions, customPlans]);
+  // todayKey: the week rolls over while the app stays open.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const week = useMemo(() => weekSummary(sessions), [sessions, todayKey]);
+  const lifts = useMemo(() => topLifts(sessions, workouts), [sessions, workouts]);
   const insets = useSafeAreaInsets();
   const savedWorkouts = useSavedWorkoutStore((state) => state.savedWorkouts);
 
@@ -199,6 +236,8 @@ export function GymScreen() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   // Set when the workout came from a plan or a past workout; otherwise named from its muscles.
   const [workoutTitle, setWorkoutTitle] = useState<string | null>(null);
+  // The plan day this workout is, kept with it in history.
+  const [workoutPlan, setWorkoutPlan] = useState<{ id: string; day: number } | null>(null);
   const [summary, setSummary] = useState<WorkoutSummaryData | null>(null);
   const [saveAsRoutine, setSaveAsRoutine] = useState(false);
 
@@ -223,7 +262,9 @@ export function GymScreen() {
   sessionActiveRef.current = sessionActive;
   const snapshotRef = useRef<ActiveWorkoutSnapshot | null>(null);
   snapshotRef.current =
-    sessionActive && startedAt !== null ? { startedAt, exercises, minimized: isMinimized, title: workoutTitle ?? undefined } : null;
+    sessionActive && startedAt !== null
+      ? { startedAt, exercises, minimized: isMinimized, title: workoutTitle ?? undefined, plan: workoutPlan ?? undefined }
+      : null;
   // True once the saved workout was read, so a workout handed over from a plan waits for it.
   const [restored, setRestored] = useState(false);
 
@@ -240,6 +281,7 @@ export function GymScreen() {
           setExercises(saved.exercises);
           setStartedAt(saved.startedAt);
           setWorkoutTitle(saved.title ?? null);
+          setWorkoutPlan(saved.plan ?? null);
           setIsMinimized(saved.minimized);
           setSessionActive(true);
         }
@@ -262,7 +304,7 @@ export function GymScreen() {
       setStoredJson(ACTIVE_WORKOUT_KEY, snapshotRef.current).catch(warnNotSaved);
     }, 400);
     return () => clearTimeout(timer);
-  }, [sessionActive, startedAt, exercises, isMinimized, workoutTitle]);
+  }, [sessionActive, startedAt, exercises, isMinimized, workoutTitle, workoutPlan]);
 
   // Save straight away when the app goes to the background, where Android may close it.
   useEffect(() => {
@@ -292,6 +334,7 @@ export function GymScreen() {
         setExercises(planned);
         setStartedAt(Date.now());
         setWorkoutTitle(startRequest.title);
+        setWorkoutPlan(startRequest.plan ?? null);
         // Open the first exercise; the rest wait their turn.
         setExpandedExercises(Object.fromEntries(planned.slice(1).map((exercise) => [exercise.id, false])));
       } else {
@@ -409,6 +452,7 @@ export function GymScreen() {
 const resetWorkout = () => {
   skipRest();
   setWorkoutTitle(null);
+  setWorkoutPlan(null);
   setSummary(null);
   setSessionActive(false);
   setIsMinimized(false); // Add this line
@@ -477,6 +521,7 @@ const resetWorkout = () => {
       durationSeconds: elapsedSeconds,
       date: toLocalDateKey(),
       totalVolume: Math.round(volume),
+      ...(workoutPlan ? { planId: workoutPlan.id, planDay: workoutPlan.day } : {}),
     };
   };
 
@@ -552,7 +597,9 @@ const resetWorkout = () => {
   const makeExercise = (template: ExerciseTemplate, options: ExerciseStartOptions = {}): WorkoutExerciseState => {
     // History is newest first, so these are the last time it was done.
     const previousEntry = workouts.find((workout) => workout.exerciseName.toLowerCase() === template.name.toLowerCase());
-    const previousLabel = previousEntry ? formatSet(previousEntry.weight, previousEntry.reps) : '-';
+    // The best set last time, from the same history the Exercise History screen shows.
+    const lastEntry = exerciseHistory(template.name, sessions, workouts).at(-1);
+    const previousLabel = lastEntry ? liftText(lastEntry.best) : '-';
     const lastSets = lastSetsFor(template.name, sessions);
     const defaultReps = firstNumber(options.targetReps) ?? (template.category === 'Abs' ? Math.max(15, settings.defaultReps) : settings.defaultReps);
     const count = options.setLog?.length ?? options.sets ?? lastSets?.length ?? Math.max(1, settings.defaultSetCount);
@@ -876,12 +923,23 @@ const resetWorkout = () => {
         {isExpanded && (
           <View style={styles.exerciseBody}>
             <View style={styles.exerciseInfoRow}>
-              <View style={styles.exerciseInfoItem}>
-                <MaterialCommunityIcons name="history" size={15} color={colors.mutedText} />
-                <Text style={styles.exerciseInfoText}>
-                  {exercise.previousLabel && exercise.previousLabel !== '-' ? `Last time: ${exercise.previousLabel}` : 'First time logging this'}
-                </Text>
-              </View>
+              {exercise.previousLabel && exercise.previousLabel !== '-' ? (
+                <Pressable
+                  style={styles.exerciseInfoItem}
+                  onPress={() => navigation.navigate('ExerciseHistory', { name: exercise.template.name })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Last time ${exercise.previousLabel}. Open ${exercise.template.name} history`}
+                  hitSlop={6}
+                >
+                  <MaterialCommunityIcons name="chart-line" size={15} color={colors.primary} />
+                  <Text style={[styles.exerciseInfoText, styles.exerciseInfoLink]}>Last time: {exercise.previousLabel}</Text>
+                </Pressable>
+              ) : (
+                <View style={styles.exerciseInfoItem}>
+                  <MaterialCommunityIcons name="history" size={15} color={colors.mutedText} />
+                  <Text style={styles.exerciseInfoText}>First time logging this</Text>
+                </View>
+              )}
               <Pressable
                 style={styles.exerciseInfoItem}
                 onPress={() => toggleRestTimer(exercise.id)}
@@ -1121,7 +1179,7 @@ const resetWorkout = () => {
   // 1. Updated condition: Show main screen if not active OR if minimized
   if (!sessionActive || isMinimized) {
     return (
-      <View style={[styles.page, { flex: 1 }]}>
+      <View style={[styles.page, { flex: 1 }, sessionActive && isMinimized && styles.pageWithBanner]}>
         <View style={styles.screenHeader}>
           <Text variant="labelLarge" style={styles.heroKicker}>
             Gym
@@ -1147,6 +1205,103 @@ const resetWorkout = () => {
             </View>
           </View>
         </Pressable>
+
+        {!sessionActive && upNext ? (
+          <View style={styles.upNextCard}>
+            <Pressable
+              style={styles.upNextInfo}
+              onPress={() => navigation.navigate('WorkoutPlanDetail', { planId: upNext.plan.id })}
+              accessibilityRole="button"
+              accessibilityLabel={`Up next in ${upNext.plan.name}: ${upNext.plan.days[upNext.dayIndex].dayName}. Open the plan`}
+            >
+              <Text style={styles.upNextKicker} numberOfLines={1}>
+                Up next · {upNext.plan.name}
+              </Text>
+              <Text style={styles.upNextTitle} numberOfLines={1}>
+                {upNext.plan.days[upNext.dayIndex].dayName}
+              </Text>
+              <Text style={styles.upNextMeta} numberOfLines={1}>
+                {upNext.plan.days[upNext.dayIndex].exercises.length} exercises · last plan workout {relativeDay(upNext.lastDate)}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.upNextButton, pressed && styles.buttonPressed]}
+              onPress={() => requestStart(fromPlanDay(upNext.plan, upNext.plan.days[upNext.dayIndex]))}
+              accessibilityRole="button"
+              accessibilityLabel={`Start ${upNext.plan.days[upNext.dayIndex].dayName}`}
+            >
+              <MaterialCommunityIcons name="play" size={18} color={colors.background} />
+              <Text style={styles.upNextButtonText}>Start</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {sessions.length > 0 ? (
+          <View style={styles.weekCard}>
+            <View style={styles.weekHeader}>
+              <Text style={styles.landingSectionTitle}>This week</Text>
+              {week.streakWeeks > 0 ? (
+                <View style={styles.streakChip} accessibilityLabel={`${week.streakWeeks} week streak`}>
+                  <MaterialCommunityIcons name="fire" size={14} color="#F97316" />
+                  <Text style={styles.streakText}>
+                    {week.streakWeeks}-week streak
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.weekDays}>
+              {WEEK_LETTERS.map((letter, index) => {
+                const isToday = index === (new Date().getDay() + 6) % 7;
+                return (
+                  <View key={index} style={styles.weekDay}>
+                    <View style={[styles.weekDot, week.days[index] && styles.weekDotDone, isToday && !week.days[index] && styles.weekDotToday]}>
+                      {week.days[index] ? <MaterialCommunityIcons name="check" size={14} color={colors.background} /> : null}
+                    </View>
+                    <Text style={[styles.weekLetter, isToday && styles.weekLetterToday]}>{letter}</Text>
+                  </View>
+                );
+              })}
+            </View>
+            {week.workouts > 0 ? (
+              <>
+                <View style={styles.weekStats}>
+                  <View style={styles.weekStat}>
+                    <Text style={styles.weekStatValue}>{week.workouts}</Text>
+                    <Text style={styles.weekStatLabel}>{week.workouts === 1 ? 'workout' : 'workouts'}</Text>
+                  </View>
+                  <View style={styles.weekStat}>
+                    <Text style={styles.weekStatValue}>{week.setsDone}</Text>
+                    <Text style={styles.weekStatLabel}>sets</Text>
+                  </View>
+                  <View style={styles.weekStat}>
+                    <Text style={styles.weekStatValue}>{formatKg(week.volume)}</Text>
+                    <Text style={styles.weekStatLabel}>kg lifted</Text>
+                  </View>
+                </View>
+                <View style={styles.muscleList}>
+                  {week.setsByMuscle.slice(0, 5).map(({ muscle, sets }) => (
+                    <View key={muscle} style={styles.muscleRow} accessibilityLabel={`${muscle}: ${sets} sets`}>
+                      <Text style={styles.muscleName} numberOfLines={1}>
+                        {muscle}
+                      </Text>
+                      <View style={styles.muscleTrack}>
+                        <View style={[styles.muscleFill, { width: `${Math.max(6, (sets / week.setsByMuscle[0].sets) * 100)}%` }]} />
+                      </View>
+                      <Text style={styles.muscleSets}>{sets}</Text>
+                    </View>
+                  ))}
+                </View>
+              </>
+            ) : (
+              <Text style={styles.weekEmpty}>
+                No workouts yet this week.{week.streakWeeks > 0 ? ' Train once to keep your streak going.' : ''}
+              </Text>
+            )}
+            {week.lastWeekVolume > 0 ? (
+              <Text style={styles.weekFootnote}>Last week: {formatKg(week.lastWeekVolume)} kg lifted</Text>
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={styles.grid}>
           <Pressable style={styles.card} onPress={() => navigation.navigate('WorkoutPlans')}>
@@ -1187,36 +1342,41 @@ const resetWorkout = () => {
           <MaterialCommunityIcons name="chevron-right" size={22} color={colors.mutedText} />
         </Pressable>
 
-        {/* 2. ADDED MINIMIZED BANNER HERE */}
-        {sessionActive && isMinimized && (
-          <Pressable style={styles.minimizedBanner} onPress={() => setIsMinimized(false)}>
-            <View style={styles.minimizeChevron}>
-              <MaterialCommunityIcons name="chevron-up" size={28} color={colors.text} />
-            </View>
-            <View style={styles.minimizedInfo}>
-              <View style={styles.minimizedTitleRow}>
-                <View style={styles.activeDot} />
-                <Text style={styles.minimizedTitle}>
-                  Workout {countdownActive ? formatClock(countdownSeconds) : formatClock(elapsedSeconds)}
-                </Text>
-              </View>
-              <Text style={styles.minimizedSubtitle}>
-                {exercises.length === 0 ? 'No exercise' : `${exercises.length} exercises`}
-              </Text>
-            </View>
-            <Pressable 
-              onPress={() => {
-                Alert.alert('Discard Workout', 'Are you sure you want to permanently discard this workout?', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Discard', style: 'destructive', onPress: resetWorkout },
-                ]);
-              }} 
-              hitSlop={15}
-            >
-              <MaterialCommunityIcons name="trash-can-outline" size={24} color="#EF4444" />
-            </Pressable>
-          </Pressable>
-        )}
+        {lifts.length > 0 ? (
+          <View style={styles.liftsCard}>
+            <Text style={styles.landingSectionTitle}>Your lifts</Text>
+            {lifts.map((lift) => (
+              <Pressable
+                key={lift.name}
+                style={({ pressed }) => [styles.liftRow, pressed && styles.buttonPressed]}
+                onPress={() => navigation.navigate('ExerciseHistory', { name: lift.name })}
+                accessibilityRole="button"
+                accessibilityLabel={`${lift.name}, latest ${liftText(lift.latest)}${lift.change === 'up' ? ', up from last time' : lift.change === 'down' ? ', down from last time' : ''}. Open history`}
+              >
+                <ExerciseThumb name={lift.name} size={40} color={colors.primary} icon="dumbbell" />
+                <View style={styles.liftInfo}>
+                  <Text style={styles.liftName} numberOfLines={1}>
+                    {lift.name}
+                  </Text>
+                  <Text style={styles.liftMeta} numberOfLines={1}>
+                    {lift.times} {lift.times === 1 ? 'time' : 'times'} · last {relativeDay(lift.lastDate)}
+                  </Text>
+                </View>
+                <Text style={styles.liftValue}>{liftText(lift.latest)}</Text>
+                {lift.change === 'up' || lift.change === 'down' ? (
+                  <MaterialCommunityIcons
+                    name={lift.change === 'up' ? 'arrow-up-bold' : 'arrow-down-bold'}
+                    size={16}
+                    color={lift.change === 'up' ? colors.success : colors.danger}
+                  />
+                ) : (
+                  <View style={{ width: 16 }} />
+                )}
+                <MaterialCommunityIcons name="chevron-right" size={20} color={colors.mutedText} />
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -1226,7 +1386,7 @@ const resetWorkout = () => {
     <View style={styles.page}>
       <View style={styles.workoutTopBar}>
         {/* 3. UPDATED BACK BUTTON TO MINIMIZE INSTEAD OF DISCARD */}
-        <Pressable onPress={() => setIsMinimized(true)} hitSlop={10}>
+        <Pressable onPress={() => setIsMinimized(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Minimize workout">
           <MaterialCommunityIcons name="chevron-down" size={30} color={colors.text} />
         </Pressable>
 
@@ -1692,8 +1852,39 @@ return (
       </Modal>
     </ScreenContainer>
 
+      {/* The minimized workout floats above the tab bar, outside the scroll view. */}
+      {sessionActive && isMinimized && (
+        <Pressable style={[styles.minimizedBanner, { bottom: insets.bottom + 96 }]} onPress={() => setIsMinimized(false)}>
+          <View style={styles.minimizeChevron}>
+            <MaterialCommunityIcons name="chevron-up" size={28} color={colors.text} />
+          </View>
+          <View style={styles.minimizedInfo}>
+            <View style={styles.minimizedTitleRow}>
+              <View style={styles.activeDot} />
+              <Text style={styles.minimizedTitle}>
+                Workout {countdownActive ? formatClock(countdownSeconds) : formatClock(elapsedSeconds)}
+              </Text>
+            </View>
+            <Text style={styles.minimizedSubtitle}>
+              {exercises.length === 0 ? 'No exercises yet' : `${exercises.length} exercise${exercises.length === 1 ? '' : 's'}`}
+            </Text>
+          </View>
+          <Pressable 
+            onPress={() => {
+              Alert.alert('Discard Workout', 'Are you sure you want to permanently discard this workout?', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Discard', style: 'destructive', onPress: resetWorkout },
+              ]);
+            }} 
+            hitSlop={15}
+          >
+            <MaterialCommunityIcons name="trash-can-outline" size={24} color="#EF4444" />
+          </Pressable>
+        </Pressable>
+      )}
+
       {rest ? (
-        <View style={[styles.restBar, { bottom: insets.bottom + 100 }]} accessibilityLiveRegion="polite">
+        <View style={[styles.restBar, { bottom: insets.bottom + (sessionActive && isMinimized ? 176 : 100) }]} accessibilityLiveRegion="polite">
           <View style={styles.restInfo}>
             <Text style={styles.restLabel} numberOfLines={1}>
               Rest · {rest.exerciseName}
@@ -1874,6 +2065,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'Poppins_400Regular',
   },
+  exerciseInfoLink: {
+    color: colors.primary,
+  },
   notesInput: {
     marginTop: spacing.sm,
     backgroundColor: 'rgba(255,255,255,0.04)',
@@ -1956,6 +2150,214 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     width: '100%',
     paddingBottom: 96,
+  },
+  pageWithBanner: {
+    paddingBottom: 180,
+  },
+  upNextCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(6,182,212,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(6,182,212,0.3)',
+  },
+  upNextInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  upNextKicker: {
+    color: colors.primary,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 11,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  upNextTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 16,
+  },
+  upNextMeta: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  upNextButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+  },
+  upNextButtonText: {
+    color: colors.background,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+  landingSectionTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 16,
+  },
+  weekCard: {
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  weekHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  streakChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(249,115,22,0.12)',
+  },
+  streakText: {
+    color: '#FDBA74',
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+  },
+  weekDays: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  weekDay: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  weekDot: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  weekDotDone: {
+    backgroundColor: colors.primary,
+  },
+  weekDotToday: {
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+  },
+  weekLetter: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 11,
+  },
+  weekLetterToday: {
+    color: colors.text,
+  },
+  weekStats: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  weekStat: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  weekStatValue: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 18,
+  },
+  weekStatLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  muscleList: {
+    gap: 6,
+  },
+  muscleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  muscleName: {
+    width: 84,
+    color: colors.text,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  muscleTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    overflow: 'hidden',
+  },
+  muscleFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: colors.primary,
+  },
+  muscleSets: {
+    width: 22,
+    textAlign: 'right',
+    color: colors.mutedText,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 12,
+  },
+  weekEmpty: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 13,
+  },
+  weekFootnote: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  liftsCard: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  liftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  liftInfo: {
+    flex: 1,
+    gap: 1,
+  },
+  liftName: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+  liftMeta: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  liftValue: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 13,
   },
   screenHeader: {
     gap: 2,
@@ -2093,9 +2495,8 @@ const styles = StyleSheet.create({
   // Add these alongside your existing styles
   minimizedBanner: {
     position: 'absolute',
-    bottom: 20, // Adjust this value based on your tab bar height
-    left: 0,
-    right: 0,
+    left: spacing.lg,
+    right: spacing.lg,
     backgroundColor: '#0A0E12',
     borderRadius: radius.xl,
     flexDirection: 'row',

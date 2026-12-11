@@ -58,6 +58,9 @@ export type SavedWorkoutSession = {
   durationSeconds: number;
   date: string;
   totalVolume: number;
+  /** Set when the workout was a plan's day, so the Gym can offer the next day. */
+  planId?: string;
+  planDay?: number;
 };
 
 export interface WorkoutEntry {

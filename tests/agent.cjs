@@ -525,6 +525,43 @@ const req = (p) => require(path.join(compiled, p));
   result = summarizeWorkout(unticked, { workouts: [], sessions: [] });
   check('if nothing was ticked, every set with reps counts', result.setsDone === 2 && result.volume === 800);
 
+  section('Progress: history, records, this week, plans');
+  const progress = req('utils/workoutProgress.js');
+  const ex = (name, category, setLog) => ({ name, category, sets: setLog.length, reps: String(setLog[setLog.length - 1].reps), weight: String(setLog[setLog.length - 1].weight), setLog: setLog.map(([weight, reps, completed = true]) => ({ weight, reps, completed })) });
+  const progressSessions = [ // newest first
+    { id: 's3', name: 'PPL day 1', date: '2026-12-09', durationSeconds: 1, totalVolume: 2305, planId: 'ppl-hypertrophy', planDay: 0,
+      exercises: [ex('Barbell Bench Press', 'Chest', [[60, 8], [65, 5], [70, 2, false]]), ex('Squat', 'Legs', [[100, 5], [100, 5], [100, 5]])] },
+    { id: 's2', name: 'Chest', date: '2026-12-07', durationSeconds: 1, totalVolume: 1000, exercises: [ex('Barbell Bench Press', 'Chest', [[62.5, 8], [62.5, 8]])] },
+    { id: 's1', name: 'Old', date: '2026-11-30', durationSeconds: 1, totalVolume: 1440, exercises: [{ name: 'Barbell Bench Press', category: 'Chest', sets: 3, reps: '8', weight: '60' }] },
+    { id: 's0', name: 'Legs', date: '2026-11-16', durationSeconds: 1, totalVolume: 1350, exercises: [ex('Squat', 'Legs', [[90, 5], [90, 5], [90, 5]])] },
+  ];
+  const progressLog = [
+    { id: 'l2', workoutType: 'chest', exerciseName: 'Barbell Bench Press', sets: 2, reps: 8, weight: 62.5, notes: '', date: '2026-12-07' },
+    { id: 'l1', workoutType: 'chest', exerciseName: 'Barbell Bench Press', sets: 3, reps: 10, weight: 55, notes: '', date: '2026-11-20' },
+  ];
+  check('one-rep max estimate (Epley), with reps above 12 counted as 12', progress.estimatedOneRepMax(100, 1) === 100 && progress.estimatedOneRepMax(60, 8) === 76 && progress.estimatedOneRepMax(40, 20) === 56);
+  const benchHistory = progress.exerciseHistory('barbell bench press', progressSessions, progressLog);
+  check('history is oldest first and merges the older log without doubling a day',
+    benchHistory.map((h) => h.date).join() === '2026-11-20,2026-11-30,2026-12-07,2026-12-09', benchHistory.map((h) => h.date).join());
+  check('history counts only ticked sets', benchHistory[3].sets.length === 2 && benchHistory[3].best.weight === 65);
+  const benchRecords = progress.exerciseRecords(benchHistory);
+  check('records: heaviest set, best one-rep max and best session volume',
+    benchRecords.heaviest.weight === 65 && benchRecords.heaviest.reps === 5 && benchRecords.bestOneRepMax.value === 79.2 && benchRecords.bestOneRepMax.date === '2026-12-07'
+    && benchRecords.bestVolume.value === 1000 && benchRecords.times === 4, JSON.stringify(benchRecords));
+  const week = progress.weekSummary(progressSessions, new Date(2026, 11, 10));
+  check('this week: workout days, sets and sets per muscle', week.days.join() === 'true,false,true,false,false,false,false' && week.workouts === 2 && week.setsDone === 7
+    && week.setsByMuscle[0].muscle === 'Chest' && week.setsByMuscle[0].sets === 4 && week.setsByMuscle[1].sets === 3, JSON.stringify(week));
+  check('this week against last week: volume', week.volume === 3305 && week.lastWeekVolume === 1440);
+  check('streak counts weeks in a row with a workout', week.streakWeeks === 2);
+  check('a week without a workout yet keeps last week\'s streak', progress.weekSummary(progressSessions, new Date(2026, 11, 14)).streakWeeks === 2);
+  check('the streak ends after a week off', progress.weekSummary(progressSessions, new Date(2026, 11, 21)).streakWeeks === 0);
+  const next = progress.nextPlanDay(progressSessions, curatedWorkoutPlans);
+  check('the next plan day follows the last one done', next && next.plan.id === 'ppl-hypertrophy' && next.dayIndex === 1 && next.lastDate === '2026-12-09', next && `${next.plan.id} ${next.dayIndex}`);
+  check('a plan that no longer exists is skipped', progress.nextPlanDay(progressSessions, []) === null);
+  const lifts = progress.topLifts(progressSessions, progressLog, 4);
+  check('most trained lifts first, with the trend since last time', lifts[0].name === 'Barbell Bench Press' && lifts[0].change === 'up' && lifts[0].latest.weight === 65
+    && lifts[1].name === 'Squat' && lifts[1].change === 'up', JSON.stringify(lifts.map((l) => [l.name, l.change, l.latest])));
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

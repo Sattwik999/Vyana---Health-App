@@ -499,6 +499,17 @@ export async function initializeDatabase() {
     }
   }
 
+  // Migration: which plan day a workout was, for "Continue: Day 2" in the Gym.
+  for (const table of ['WorkoutSession', 'SavedWorkout']) {
+    for (const column of ['plan_id TEXT', 'plan_day INTEGER']) {
+      try {
+        await database.runAsync(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+      } catch {
+        // Column already exists — safe to ignore
+      }
+    }
+  }
+
   // Migration: workout history started as Saved Workouts only. Copy those in once, so
   // history and stats keep the workouts finished before WorkoutSession existed.
   const historyCopied = await database.getFirstAsync<{ key: string }>(`SELECT key FROM KeyValue WHERE key = 'migration.workoutSessions'`);
@@ -1127,6 +1138,8 @@ type SavedWorkoutRow = {
   duration_seconds: number;
   total_volume: number;
   exercises: string;
+  plan_id?: string | null;
+  plan_day?: number | null;
 };
 
 // SavedWorkout (kept by the user) and WorkoutSession (every finished workout) share a shape.
@@ -1138,16 +1151,24 @@ async function getSessions(table: SessionTable): Promise<SavedWorkoutSession[]> 
   return rows.flatMap((row) => {
     const exercises = parseJson<SavedExerciseEntry[]>(row.exercises);
     if (!Array.isArray(exercises)) return [];
-    return [{ id: row.id, name: row.name, date: row.date, durationSeconds: row.duration_seconds, totalVolume: row.total_volume, exercises }];
+    const session: SavedWorkoutSession = { id: row.id, name: row.name, date: row.date, durationSeconds: row.duration_seconds, totalVolume: row.total_volume, exercises };
+    if (row.plan_id) {
+      session.planId = row.plan_id;
+      session.planDay = row.plan_day ?? 0;
+    }
+    return [session];
   });
 }
 
 async function insertSession(table: SessionTable, workout: SavedWorkoutSession): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
-    `INSERT OR REPLACE INTO ${table} (id, name, date, duration_seconds, total_volume, exercises, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [workout.id, workout.name, workout.date, workout.durationSeconds, workout.totalVolume, JSON.stringify(workout.exercises), new Date().toISOString()],
+    `INSERT OR REPLACE INTO ${table} (id, name, date, duration_seconds, total_volume, exercises, created_at, plan_id, plan_day)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      workout.id, workout.name, workout.date, workout.durationSeconds, workout.totalVolume, JSON.stringify(workout.exercises),
+      new Date().toISOString(), workout.planId ?? null, workout.planId ? workout.planDay ?? 0 : null,
+    ],
   );
 }
 

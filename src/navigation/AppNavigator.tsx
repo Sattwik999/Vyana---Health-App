@@ -14,6 +14,7 @@ import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { PomodoroScreen } from '../screens/PomodoroScreen';
 import { SavedWorkoutsScreen } from '../screens/SavedWorkoutsScreen';
 import { EditProfileScreen } from '../screens/EditProfileScreen';
+import { ExerciseHistoryScreen } from '../screens/ExerciseHistoryScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { WorkoutPlanDetailScreen } from '../screens/WorkoutPlanDetailScreen';
 import { WorkoutPlansScreen } from '../screens/WorkoutPlansScreen';
@@ -161,6 +162,11 @@ export function AppNavigator() {
         <Stack.Screen
           name="SavedWorkouts"
           component={SavedWorkoutsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ExerciseHistory"
+          component={ExerciseHistoryScreen}
           options={{ headerShown: false }}
         />
         <Stack.Screen

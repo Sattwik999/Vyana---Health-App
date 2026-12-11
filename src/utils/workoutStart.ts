@@ -23,6 +23,8 @@ export type WorkoutStartRequest = {
   /** Shown while training and used as the workout's name in history. */
   title: string;
   exercises: PlannedExercise[];
+  /** The plan day this is, so the next workout can offer the following day. */
+  plan?: { id: string; day: number };
 };
 
 export const normalizeExerciseName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -64,6 +66,7 @@ export function firstNumber(text: string | undefined): number | null {
 export function fromPlanDay(plan: WorkoutPlan, day: WorkoutDay): WorkoutStartRequest {
   return {
     title: `${plan.name} · ${day.dayName}`,
+    plan: { id: plan.id, day: Math.max(0, plan.days.indexOf(day)) },
     exercises: day.exercises.map((exercise) => ({
       template: templateFor(exercise.name, exercise.muscleGroup, exercise.equipment),
       sets: Math.max(1, exercise.sets),
