@@ -640,6 +640,7 @@ const req = (p) => require(path.join(compiled, p));
   const benchAsked = (await getWorkouts.run({ exercise: 'bench press' })).output;
   check('one exercise: history newest first, with records', benchAsked.exercise === 'Barbell Bench Press' && benchAsked.times_logged === 2
     && benchAsked.workouts[0].date === TODAY && benchAsked.workouts[0].best === '65 kg × 6' && /^65 kg × 6 on /.test(benchAsked.records.heaviest_set), JSON.stringify(benchAsked));
+  check('one exercise: with a suggestion for next time', /^Try \d/.test(benchAsked.next_time ?? ''), benchAsked.next_time);
   const notDone = (await getWorkouts.run({ exercise: 'hip thrust' })).output;
   check('an exercise not logged yet says so and lists what was', notDone.found === false && notDone.logged_exercises.includes('Squat'), JSON.stringify(notDone));
   const overview = (await getWorkouts.run({ days: 14 })).output;
@@ -720,6 +721,33 @@ const req = (p) => require(path.join(compiled, p));
   await db.setWaterGlasses(4, TODAY);
   const dayRead = (await tool('get_day').run({})).output;
   check('the chat can read today\'s water', dayRead.water_glasses === 4 && dayRead.goals.water_glasses === 8, JSON.stringify({ w: dayRead.water_glasses, g: dayRead.goals.water_glasses }));
+
+  section('Weight suggestions');
+  const sug = req('utils/weightSuggestion.js');
+  const entry = (date, sets) => { const list = sets.map(([weight, reps]) => ({ weight, reps })); return { date, sets: list, best: list[0], oneRepMax: 0, volume: 0 }; };
+  const benchLift = { name: 'Barbell Bench Press', category: 'Chest' };
+  const repRange = sug.parseRepRange('8-12');
+  check('rep ranges read from a plan', repRange.low === 8 && repRange.high === 12 && sug.parseRepRange('5').high === 5 && sug.parseRepRange('10 each side').low === 10
+    && sug.parseRepRange('30 sec') === null && sug.parseRepRange('AMRAP') === null && sug.parseRepRange('6 to 8').high === 8);
+  const ws1 = sug.suggestNext([entry('d1', [[60, 12], [60, 12], [60, 12]])], benchLift, repRange);
+  check('top of the range on every set: add weight, back to the bottom', ws1.change === 'up' && ws1.weight === 62.5 && ws1.reps === 8 && ws1.text === 'Try 62.5 kg × 8', JSON.stringify(ws1));
+  const ws2 = sug.suggestNext([entry('d1', [[60, 10], [60, 9], [60, 9]])], benchLift, repRange);
+  check('within the range: same weight, one more rep', ws2.change === 'same' && ws2.weight === 60 && ws2.reps === 10, JSON.stringify(ws2));
+  const ws3 = sug.suggestNext([entry('d1', [[60, 8], [60, 7], [60, 6]])], benchLift, repRange);
+  check('short of the range: stay and aim for the bottom', ws3.change === 'same' && ws3.weight === 60 && ws3.reps === 8, JSON.stringify(ws3));
+  const ws4 = sug.suggestNext([entry('d0', [[60, 7], [60, 6]]), entry('d1', [[60, 8], [60, 7], [60, 6]])], benchLift, repRange);
+  check('short twice at the same weight: about 10% lighter', ws4.change === 'down' && ws4.weight === 55 && ws4.reps === 8, JSON.stringify(ws4));
+  const ws5 = sug.suggestNext([entry('d1', [[60, 8], [60, 8], [60, 8]])], benchLift);
+  check('no plan: same reps on every set means more weight', ws5.change === 'up' && ws5.weight === 62.5 && ws5.reps === 8, JSON.stringify(ws5));
+  const ws6 = sug.suggestNext([entry('d1', [[60, 8], [65, 6], [65, 5]])], benchLift);
+  check('no plan: reps dropped, so stay; warm-up sets are ignored', ws6.change === 'same' && ws6.weight === 65 && ws6.reps === 6, JSON.stringify(ws6));
+  check('heavy leg lifts and deadlifts go up 5 kg, light dumbbells 2 kg',
+    sug.suggestNext([entry('d1', [[100, 5], [100, 5]])], { name: 'Squat', category: 'Legs' }).weight === 105
+    && sug.suggestNext([entry('d1', [[80, 5]])], { name: 'Barbell Deadlift', category: 'Back' }).weight === 85
+    && sug.suggestNext([entry('d1', [[8, 12], [8, 12]])], { name: 'Dumbbell Lateral Raise', category: 'Shoulders' }).weight === 10);
+  const ws7 = sug.suggestNext([entry('d1', [[0, 10], [0, 10], [0, 10]])], { name: 'Pull Up', category: 'Back' });
+  check('bodyweight: one more rep', ws7.weight === 0 && ws7.reps === 11 && ws7.text === 'Try 11 reps', JSON.stringify(ws7));
+  check('nothing to go on: no suggestion', sug.suggestNext([], benchLift) === null);
 
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');

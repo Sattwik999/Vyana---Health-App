@@ -13,6 +13,7 @@ import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
 import { exerciseHistory, exerciseRecords, type HistoryEntry, type LoggedSet } from '../utils/workoutProgress';
 import { templateFor } from '../utils/workoutStart';
+import { suggestNext } from '../utils/weightSuggestion';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -44,6 +45,7 @@ export function ExerciseHistoryScreen() {
   const history = useMemo(() => exerciseHistory(name, sessions, workouts), [name, sessions, workouts]);
   const records = useMemo(() => exerciseRecords(history), [history]);
   const template = templateFor(name, '');
+  const suggestion = useMemo(() => suggestNext(history, { name, category: template.category }), [history, name, template.category]);
   // Bodyweight exercises (no weight ever logged) are tracked by reps instead.
   const bodyweight = history.length > 0 && history.every((entry) => entry.best.weight === 0);
   const mostTotalReps = useMemo(
@@ -116,6 +118,21 @@ export function ExerciseHistoryScreen() {
                 </View>
               ))}
             </View>
+
+            {suggestion ? (
+              <View style={styles.nextCard} accessible accessibilityLabel={`Next time: ${suggestion.text}. ${suggestion.reason}`}>
+                <MaterialCommunityIcons
+                  name={suggestion.change === 'up' ? 'trending-up' : suggestion.change === 'down' ? 'trending-down' : 'target'}
+                  size={22}
+                  color={suggestion.change === 'up' ? colors.success : suggestion.change === 'down' ? colors.warning : colors.primary}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.nextKicker}>Next time</Text>
+                  <Text style={styles.nextText}>{suggestion.text}</Text>
+                  <Text style={styles.nextReason}>{suggestion.reason}</Text>
+                </View>
+              </View>
+            ) : null}
 
             <View style={styles.card}>
               <View style={styles.toggle}>
@@ -223,6 +240,33 @@ const styles = StyleSheet.create({
     fontFamily: 'Poppins_400Regular',
     fontSize: 10,
     opacity: 0.8,
+  },
+  nextCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(6,182,212,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(6,182,212,0.3)',
+  },
+  nextKicker: {
+    color: colors.primary,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 11,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  nextText: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 16,
+  },
+  nextReason: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
   },
   card: {
     padding: spacing.md,

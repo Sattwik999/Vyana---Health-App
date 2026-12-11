@@ -34,6 +34,7 @@ import type { SavedWorkoutSession, WorkoutSetRecord } from '../types/models';
 import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
 import { firstNumber, fromPlanDay, lastSetsFor } from '../utils/workoutStart';
 import { exerciseHistory, nextPlanDay, topLifts, weekSummary, type LoggedSet } from '../utils/workoutProgress';
+import { parseRepRange, suggestNext, type WeightSuggestion } from '../utils/weightSuggestion';
 import { curatedWorkoutPlans } from '../data/workoutPlans';
 import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
 import { summarizeWorkout, type WorkoutSummaryData } from '../utils/workoutSummary';
@@ -70,6 +71,8 @@ type WorkoutExerciseState = {
   target?: string;
   /** A plan's rest between sets; otherwise the Settings rest length. */
   restSeconds?: number;
+  /** What to try this time, from the last workouts with this exercise. */
+  suggestion?: WeightSuggestion;
 };
 
 /** How to build an exercise: from a plan (sets, target, rest) or a past workout (exact sets). */
@@ -658,8 +661,10 @@ const resetWorkout = () => {
     // History is newest first, so these are the last time it was done.
     const previousEntry = workouts.find((workout) => workout.exerciseName.toLowerCase() === template.name.toLowerCase());
     // The best set last time, from the same history the Exercise History screen shows.
-    const lastEntry = exerciseHistory(template.name, sessions, workouts).at(-1);
+    const history = exerciseHistory(template.name, sessions, workouts);
+    const lastEntry = history.at(-1);
     const previousLabel = lastEntry ? liftText(lastEntry.best) : '-';
+    const suggestion = suggestNext(history, template, parseRepRange(options.targetReps)) ?? undefined;
     const lastSets = lastSetsFor(template.name, sessions);
     const defaultReps = firstNumber(options.targetReps) ?? (template.category === 'Abs' ? Math.max(15, settings.defaultReps) : settings.defaultReps);
     const count = options.setLog?.length ?? options.sets ?? lastSets?.length ?? Math.max(1, settings.defaultSetCount);
@@ -673,6 +678,7 @@ const resetWorkout = () => {
       previousLabel,
       target: options.targetReps ? `${options.sets ?? count} × ${options.targetReps}` : undefined,
       restSeconds: options.restSeconds,
+      suggestion,
       sets: Array.from({ length: count }, (_, index) => {
         const exact = options.setLog?.[index];
         const previous = lastSets ? lastSets[Math.min(index, lastSets.length - 1)] : undefined;
@@ -688,6 +694,21 @@ const resetWorkout = () => {
         };
       }),
     };
+  };
+
+  /** Fills the sets not yet done with the suggested weight and reps. */
+  const applySuggestion = (exerciseId: string) => {
+    setExercises((current) =>
+      current.map((exercise) => {
+        const suggestion = exercise.suggestion;
+        if (exercise.id !== exerciseId || !suggestion) return exercise;
+        return {
+          ...exercise,
+          sets: exercise.sets.map((set) => (set.completed ? set : { ...set, weight: String(suggestion.weight), reps: String(suggestion.reps) })),
+        };
+      }),
+    );
+    Haptics.selectionAsync().catch(() => {});
   };
 
   const addExercise = (template: ExerciseTemplate) => {
@@ -1018,6 +1039,39 @@ const resetWorkout = () => {
                 </Text>
               </Pressable>
             </View>
+
+            {exercise.suggestion ? (() => {
+              const suggestion = exercise.suggestion;
+              const open = exercise.sets.filter((set) => !set.completed);
+              const applied = open.length > 0 && open.every((set) => Number(set.weight) === suggestion.weight && Number(set.reps) === suggestion.reps);
+              const tone = suggestion.change === 'up' ? colors.success : suggestion.change === 'down' ? colors.warning : colors.primary;
+              return (
+                <View style={[styles.suggestionRow, { borderColor: `${tone}55`, backgroundColor: `${tone}14` }]}>
+                  <MaterialCommunityIcons
+                    name={suggestion.change === 'up' ? 'trending-up' : suggestion.change === 'down' ? 'trending-down' : 'target'}
+                    size={18}
+                    color={tone}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.suggestionText}>{suggestion.text}</Text>
+                    <Text style={styles.suggestionReason}>{suggestion.reason}</Text>
+                  </View>
+                  {applied ? (
+                    <MaterialCommunityIcons name="check-circle" size={20} color={tone} accessibilityLabel="Suggestion in use" />
+                  ) : open.length > 0 ? (
+                    <Pressable
+                      style={({ pressed }) => [styles.suggestionButton, { backgroundColor: tone }, pressed && styles.buttonPressed]}
+                      onPress={() => applySuggestion(exercise.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use ${suggestion.text.replace(/^Try /, '')} for the sets left`}
+                      hitSlop={6}
+                    >
+                      <Text style={styles.suggestionButtonText}>Use</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              );
+            })() : null}
 
             <View style={styles.setTableHeader}>
               <Text style={styles.setHeaderSet}>SET</Text>
@@ -2150,6 +2204,36 @@ const styles = StyleSheet.create({
   },
   exerciseInfoLink: {
     color: colors.primary,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  suggestionText: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+  suggestionReason: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  suggestionButton: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  suggestionButtonText: {
+    color: colors.background,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 13,
   },
   notesInput: {
     marginTop: spacing.sm,

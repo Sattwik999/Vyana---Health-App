@@ -17,6 +17,7 @@ import { closeExercises, equipmentFromName, exerciseCandidates, matchExercise, t
 import { describeSet } from '../../utils/workoutCoach';
 import { exerciseHistory, exerciseRecords, nextPlanDay, setsOf, weekSummary, type LoggedSet } from '../../utils/workoutProgress';
 import { summarizeWorkout } from '../../utils/workoutSummary';
+import { suggestNext } from '../../utils/weightSuggestion';
 import { choice, date, dayLabel, number, text, today, ToolInputError, type AgentTool } from './toolKit';
 
 /**
@@ -241,7 +242,7 @@ const logWorkout: AgentTool = {
 
 const getWorkouts: AgentTool = {
   name: 'get_workouts',
-  description: "Read recent workouts and this week, or one exercise's history and records.",
+  description: "Read recent workouts and this week, or one exercise's history, records and what to try next.",
   parameters: {
     type: 'object',
     properties: {
@@ -272,11 +273,13 @@ const getWorkouts: AgentTool = {
       }
       const history = exerciseHistory(match.name, sessions, workouts);
       const records = exerciseRecords(history);
+      const next = suggestNext(history, match);
       const recent = [...history].reverse().filter((entry) => (days ? entry.date >= from : true)).slice(0, 10);
       return {
         output: {
           exercise: match.name,
           times_logged: records.times,
+          next_time: next ? `${next.text}. ${next.reason}` : null,
           records: {
             heaviest_set: records.heaviest ? `${describeSet(records.heaviest)} on ${records.heaviest.date}` : null,
             best_estimated_1rm_kg: records.bestOneRepMax && records.bestOneRepMax.value > 0 ? `${records.bestOneRepMax.value} on ${records.bestOneRepMax.date}` : null,
