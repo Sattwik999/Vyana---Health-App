@@ -6,9 +6,16 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ProgressRing } from '../ProgressRing';
 import { colors, radius, spacing } from '../../constants/theme';
-import type { MealLogEntry } from '../../services/offlineDatabase';
+import type { DailyProteinSummary, MealLogEntry } from '../../services/offlineDatabase';
 
 const proteinImg = require('../../../assets/protein.png');
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** A YYYY-MM-DD key as a local date (new Date(key) would read it as UTC). */
+const localDate = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
 
 type ProteinModalProps = {
   visible: boolean;
@@ -16,6 +23,8 @@ type ProteinModalProps = {
   proteinTotal: number;
   proteinGoal: number;
   todayMeals: MealLogEntry[];
+  /** The last 7 days, oldest first, today included. */
+  history?: DailyProteinSummary[];
   onAddProtein: (grams: number) => void;
   onAddMeal: (name: string, grams: number) => void;
   onDeleteMeal: (id: number) => void;
@@ -28,6 +37,7 @@ export function ProteinModal({
   proteinTotal,
   proteinGoal,
   todayMeals,
+  history = [],
   onAddProtein,
   onAddMeal,
   onDeleteMeal,
@@ -37,6 +47,9 @@ export function ProteinModal({
   const [mealName, setMealName] = useState('');
   const [mealGrams, setMealGrams] = useState('');
   const [goalInput, setGoalInput] = useState(proteinGoal.toString());
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const historyMax = Math.max(proteinGoal, ...history.map((day) => day.totalGrams), 1);
+  const openDayData = history.find((day) => day.date === openDay);
 
   const handleAddProtein = () => {
     const grams = parseInt(proteinInput.replace(/[^0-9]/g, ''), 10);
@@ -163,6 +176,60 @@ export function ProteinModal({
               )}
             </View>
 
+            {/* Last 7 days */}
+            {history.length > 0 ? (
+              <View style={styles.sectionCard}>
+                <Text style={styles.sectionTitle}>Last 7 days</Text>
+                <View style={styles.historyRow}>
+                  {history.map((day) => {
+                    const date = localDate(day.date);
+                    const met = proteinGoal > 0 && day.totalGrams >= proteinGoal;
+                    const isOpen = openDay === day.date;
+                    return (
+                      <Pressable
+                        key={day.date}
+                        style={styles.historyBarWrap}
+                        onPress={() => setOpenDay(isOpen ? null : day.date)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${WEEKDAYS[date.getDay()]}: ${Math.round(day.totalGrams)} grams of protein`}
+                      >
+                        <Text style={styles.historyValue}>{day.totalGrams > 0 ? Math.round(day.totalGrams) : ''}</Text>
+                        <View
+                          style={[
+                            styles.historyBar,
+                            { height: Math.max(4, (day.totalGrams / historyMax) * 70), backgroundColor: isOpen ? colors.secondary : met ? colors.success : colors.primary },
+                          ]}
+                        />
+                        <Text style={[styles.historyDay, isOpen && { color: colors.text }]}>{WEEKDAYS[date.getDay()].charAt(0)}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.historyNote}>
+                  {proteinGoal > 0 ? `Green days met your ${proteinGoal} g goal. ` : ''}Tap a day to see its meals.
+                </Text>
+                {openDayData ? (
+                  <View style={styles.historyDetail}>
+                    <Text style={styles.historyDetailTitle}>
+                      {WEEKDAYS[localDate(openDayData.date).getDay()]} · {Math.round(openDayData.totalGrams * 10) / 10} g
+                    </Text>
+                    {openDayData.meals.length === 0 ? (
+                      <Text style={styles.emptyText}>No meals logged</Text>
+                    ) : (
+                      openDayData.meals.map((meal) => (
+                        <View key={meal.id} style={styles.mealRow}>
+                          <Text style={styles.mealName} numberOfLines={1}>
+                            {meal.meal_name}
+                          </Text>
+                          <Text style={styles.mealGrams}>{meal.protein_grams}g</Text>
+                        </View>
+                      ))
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
             {/* Goal Setter */}
             <View style={styles.goalRow}>
               <Text style={styles.goalLabel}>Daily Goal</Text>
@@ -213,6 +280,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.md,
   },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    height: 104,
+  },
+  historyBarWrap: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  historyBar: { width: 18, borderRadius: 6 },
+  historyValue: { fontSize: 10, color: colors.mutedText },
+  historyDay: { fontSize: 11, color: colors.mutedText, fontWeight: '600' },
+  historyNote: { fontSize: 11, color: colors.mutedText, marginTop: spacing.sm },
+  historyDetail: { marginTop: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  historyDetailTitle: { fontSize: 13, color: colors.text, fontWeight: '600', marginBottom: 4 },
   sectionTitle: { fontSize: 13, fontWeight: '600', color: colors.mutedText, marginBottom: spacing.sm },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: {

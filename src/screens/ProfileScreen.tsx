@@ -1,298 +1,214 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { Text, Avatar } from 'react-native-paper';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import Constants from 'expo-constants';
+import { useCallback, useState, type ComponentProps } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Avatar, Text } from 'react-native-paper';
 
 import { ScreenContainer } from '../components/ScreenContainer';
 import { ACTIVITY_LEVELS, GOALS, labelFor } from '../constants/profileOptions';
 import { colors, radius, spacing } from '../constants/theme';
-import { getUserProfile, getProteinHistory, type DailyProteinSummary } from '../services/offlineDatabase';
-import { useUserStore } from '../store/useUserStore';
 import { useStepTracker } from '../hooks/useStepTracker';
-import type { SavedWorkoutSession } from '../store/useSavedWorkoutStore';
-import { useWorkoutStore } from '../store/useWorkoutStore';
 import type { RootStackParamList } from '../navigation/types';
+import { getUserMemories, getUserProfile, saveUserMemories, type UserMemoryEntry } from '../services/offlineDatabase';
+import { useUserStore } from '../store/useUserStore';
+import { useWorkoutStore } from '../store/useWorkoutStore';
+import { WATER_GOAL_GLASSES } from '../utils/today';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
+type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-// ─── ProfileScreen ────────────────────────────────────────────────────────────
+/** Facts the chat saved with "remember" can be removed here; onboarding answers are edited in Edit profile. */
+const isFromChat = (memory: UserMemoryEntry) => memory.key.startsWith('chat_');
 
+/** WHO adult ranges, in neutral words. */
+function bmiRange(bmi: number) {
+  if (bmi < 18.5) return 'Below healthy range';
+  if (bmi < 25) return 'Healthy range';
+  return 'Above healthy range';
+}
+
+/** You: your details, your goals, what the coach remembers, and settings. Activity and workouts live on Home and in the Gym. */
 export function ProfileScreen() {
   const navigation = useNavigation<NavProp>();
   const user = useUserStore((s) => s.user);
-  // Every finished workout, not only the ones saved for reuse.
-  const savedWorkouts = useWorkoutStore((s) => s.sessions);
+  const workoutCount = useWorkoutStore((s) => s.sessions.length);
+  const health = useStepTracker(7);
 
-  const [profile, setProfile] = useState<any>(null);
-  const [proteinHistory, setProteinHistory] = useState<DailyProteinSummary[]>([]);
-  const [expandedProteinDay, setExpandedProteinDay] = useState<string | null>(null);
+  const [profile, setProfile] = useState<Awaited<ReturnType<typeof getUserProfile>>>(null);
+  const [memories, setMemories] = useState<UserMemoryEntry[]>([]);
 
-  const { steps, calories, distanceKm, stepHistory } = useStepTracker(7);
+  // Reload after Edit profile or a chat that saved something.
+  const load = useCallback(() => {
+    let active = true;
+    Promise.all([getUserProfile(), getUserMemories().catch(() => [])]).then(([p, m]) => {
+      if (!active) return;
+      setProfile(p);
+      setMemories(m);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useFocusEffect(load);
 
-  // Reload profile when screen comes into focus (after editing)
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      getUserProfile().then((p) => {
-        if (active) setProfile(p);
-      });
-      getProteinHistory(7).then((h) => {
-        if (active) setProteinHistory(h);
-      });
-      return () => { active = false; };
-    }, [])
-  );
-
-  const name = profile?.name || 'User';
-  const age = profile?.age || 0;
-  const gender = profile?.gender || '';
+  const name = profile?.name || 'You';
+  const unitSystem = profile?.unitSystem || 'metric';
+  const metric = unitSystem === 'metric';
   const heightVal = profile?.height || 0;
   const weightVal = profile?.weight || 0;
-  const imageUri = profile?.imageUri || null;
-  const unitSystem = profile?.unitSystem || 'metric';
-  const heightUnit = unitSystem === 'metric' ? 'cm' : 'in';
-  const weightUnit = unitSystem === 'metric' ? 'kg' : 'lbs';
-  const goalLabel = labelFor(GOALS, profile?.goal) || 'Stay healthy';
-  const activityLabel = labelFor(ACTIVITY_LEVELS, profile?.activityLevel) || 'Moderately active';
+  const bmi = heightVal && weightVal ? (metric ? weightVal : weightVal * 0.453592) / ((metric ? heightVal : heightVal * 2.54) / 100) ** 2 : null;
+  const goal = GOALS.find((g) => g.id === profile?.goal);
+  const meta = [
+    profile?.age ? `${profile.age} yrs` : null,
+    profile?.gender ? profile.gender.charAt(0).toUpperCase() + profile.gender.slice(1) : null,
+    heightVal ? `${heightVal} ${metric ? 'cm' : 'in'}` : null,
+  ].filter(Boolean);
 
-  // BMI
-  const bmi = (() => {
-    if (!heightVal || !weightVal) return null;
-    const h = unitSystem === 'metric' ? heightVal : heightVal * 2.54;
-    const w = unitSystem === 'metric' ? weightVal : weightVal * 0.453592;
-    return w / ((h / 100) ** 2);
-  })();
+  const forget = (memory: UserMemoryEntry) => {
+    Alert.alert('Forget this?', `Vyana AI will no longer use: "${memory.value}"`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Forget',
+        style: 'destructive',
+        onPress: async () => {
+          await saveUserMemories([{ ...memory, value: '' }]);
+          setMemories((current) => current.filter((m) => m.key !== memory.key));
+        },
+      },
+    ]);
+  };
 
-  // Step history for mini chart
-  const maxSteps = Math.max(...stepHistory.map((s) => s.steps), 1);
-
-  // Recent workouts (last 5)
-  const recentWorkouts = savedWorkouts.slice(0, 5);
-
-  const totalWorkouts = savedWorkouts.length;
-  const totalVolume = savedWorkouts.reduce((sum, w) => sum + w.totalVolume, 0);
-  const totalDuration = savedWorkouts.reduce((sum, w) => sum + w.durationSeconds, 0);
+  const healthText = health.connected
+    ? 'Connected: steps, calories and distance'
+    : health.healthConnectStatus === 'not_installed'
+      ? 'Install Health Connect to track steps'
+      : health.healthConnectStatus === 'not_supported' || health.healthConnectStatus === 'not_android' || Platform.OS !== 'android'
+        ? 'Not available on this phone'
+        : 'Not connected';
+  const healthAction = health.connected
+    ? { label: 'Manage', run: () => void health.openSettings() }
+    : health.healthConnectStatus === 'not_installed'
+      ? { label: 'Install', run: () => void health.installHealthConnect() }
+      : Platform.OS === 'android' && health.healthConnectStatus !== 'not_supported'
+        ? { label: health.connecting ? 'Connecting…' : 'Connect', run: () => void health.connect() }
+        : null;
 
   return (
     <ScreenContainer>
-      {/* ─── Profile Header ─── */}
-      <View style={styles.profileHeader}>
-        <Pressable onPress={() => navigation.navigate('EditProfile')} style={styles.avatarRing}>
-          {imageUri ? (
-            <Avatar.Image size={90} source={{ uri: imageUri }} />
+      {/* ─── You ─── */}
+      <View style={styles.header}>
+        <Pressable onPress={() => navigation.navigate('EditProfile')} style={styles.avatarRing} accessibilityRole="button" accessibilityLabel="Edit profile">
+          {profile?.imageUri ? (
+            <Avatar.Image size={90} source={{ uri: profile.imageUri }} />
           ) : (
-            <Avatar.Text
-              size={90}
-              label={name.substring(0, 2).toUpperCase()}
-              style={{ backgroundColor: `${colors.primary}18` }}
-              color={colors.primary}
-            />
+            <Avatar.Text size={90} label={name.substring(0, 2).toUpperCase()} style={{ backgroundColor: `${colors.primary}18` }} color={colors.primary} />
           )}
         </Pressable>
-        <Text style={styles.profileName}>{name}</Text>
-        <Text style={styles.profileMeta}>
-          {age ? `${age} yrs` : ''}
-          {age && gender ? '  •  ' : ''}
-          {gender ? gender.charAt(0).toUpperCase() + gender.slice(1) : ''}
-          {(age || gender) && heightVal ? '  •  ' : ''}
-          {heightVal ? `${heightVal} ${heightUnit}` : ''}
-        </Text>
+        <Text style={styles.name}>{name}</Text>
+        {meta.length ? <Text style={styles.meta}>{meta.join('  •  ')}</Text> : null}
+        {goal ? (
+          <View style={[styles.goalChip, { borderColor: `${goal.color}55`, backgroundColor: `${goal.color}14` }]}>
+            <MaterialCommunityIcons name={goal.icon as IconName} size={14} color={goal.color} />
+            <Text style={[styles.goalChipText, { color: goal.color }]}>{goal.label}</Text>
+          </View>
+        ) : null}
       </View>
 
-      {/* ─── Quick Stats Row ─── */}
       <View style={styles.statsRow}>
-        <View style={styles.statItem}>
-          <Text style={styles.statValue}>{weightVal || '--'}</Text>
-          <Text style={styles.statLabel}>{weightUnit}</Text>
-        </View>
+        <Stat value={weightVal ? String(weightVal) : '--'} label={metric ? 'kg' : 'lbs'} />
         <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statValue}>{bmi ? bmi.toFixed(1) : '--'}</Text>
-          <Text style={styles.statLabel}>BMI</Text>
-        </View>
+        <Stat value={bmi ? bmi.toFixed(1) : '--'} label={bmi ? `BMI · ${bmiRange(bmi)}` : 'BMI'} />
         <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statValue}>{totalWorkouts}</Text>
-          <Text style={styles.statLabel}>Workouts</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statValue}>{goalLabel}</Text>
-          <Text style={styles.statLabel}>Goal</Text>
-        </View>
+        <Stat value={labelFor(ACTIVITY_LEVELS, profile?.activityLevel) || '--'} label="Activity" small />
       </View>
 
-      {/* ─── Today's Activity ─── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Today's Activity</Text>
-        <View style={styles.activityRow}>
-          <View style={styles.activityCard}>
-            <MaterialCommunityIcons name="walk" size={20} color={colors.primary} />
-            <Text style={styles.activityValue}>{steps.toLocaleString()}</Text>
-            <Text style={styles.activityLabel}>Steps</Text>
-          </View>
-          <View style={styles.activityCard}>
-            <MaterialCommunityIcons name="fire" size={20} color={colors.secondary} />
-            <Text style={styles.activityValue}>{calories}</Text>
-            <Text style={styles.activityLabel}>Calories</Text>
-          </View>
-          <View style={styles.activityCard}>
-            <MaterialCommunityIcons name="map-marker-distance" size={20} color="#A78BFA" />
-            <Text style={styles.activityValue}>{distanceKm.toFixed(1)}</Text>
-            <Text style={styles.activityLabel}>km</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* ─── Step History (7 day mini bar chart) ─── */}
-      {stepHistory.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Step History</Text>
-          <View style={styles.chartRow}>
-            {stepHistory.map((record, i) => {
-              const barHeight = Math.max((record.steps / maxSteps) * 60, 4);
-              const dayName = new Date(record.date).toLocaleDateString('en', { weekday: 'short' }).charAt(0);
-              return (
-                <View key={i} style={styles.chartBarWrap}>
-                  <View style={[styles.chartBar, { height: barHeight, backgroundColor: colors.primary }]} />
-                  <Text style={styles.chartDayLabel}>{dayName}</Text>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-      )}
-
-      {/* ─── Workout History ─── */}
+      {/* ─── Goals ─── */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Workout History</Text>
-          {totalWorkouts > 0 && (
-            <Pressable onPress={() => navigation.navigate('SavedWorkouts', { mode: 'history' })}>
-              <Text style={styles.seeAllText}>See All</Text>
-            </Pressable>
-          )}
+          <Text style={styles.sectionTitle}>Daily goals</Text>
+          <Pressable onPress={() => navigation.navigate('EditProfile')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Change goals">
+            <Text style={styles.link}>Change</Text>
+          </Pressable>
         </View>
+        <View style={styles.goalsGrid}>
+          <Goal icon="shoe-print" label="Steps" value={user?.stepGoal ? user.stepGoal.toLocaleString() : '—'} />
+          <Goal icon="fire" label="Calories burned" value={user?.calorieGoal ? `${user.calorieGoal.toLocaleString()} kcal` : '—'} />
+          <Goal icon="food-drumstick" label="Protein" value={user?.proteinGoal ? `${user.proteinGoal} g` : '—'} />
+          <Goal icon="power-sleep" label="Sleep" value={user?.sleepGoal ? `${user.sleepGoal} h` : '—'} />
+          <Goal icon="cup-water" label="Water" value={`${WATER_GOAL_GLASSES} glasses`} />
+        </View>
+      </View>
 
-        {totalWorkouts === 0 ? (
-          <Text style={styles.emptyText}>No workouts recorded yet. Hit the gym!</Text>
+      {/* ─── What the coach remembers ─── */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>What Vyana AI knows about you</Text>
+          <Pressable onPress={() => navigation.navigate('EditProfile')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Edit your answers">
+            <Text style={styles.link}>Edit</Text>
+          </Pressable>
+        </View>
+        {memories.length === 0 ? (
+          <Text style={styles.muted}>Nothing yet. Tell Vyana AI about your diet, an injury or what you like, and it will remember.</Text>
         ) : (
-          <>
-            {/* Summary strip */}
-            <View style={styles.workoutSummary}>
-              <View style={styles.summaryItem}>
-                <Text style={styles.summaryValue}>{totalWorkouts}</Text>
-                <Text style={styles.summaryLabel}>Sessions</Text>
+          memories.map((memory) => (
+            <View key={memory.key} style={styles.memoryRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.memoryLabel}>{isFromChat(memory) ? 'From a chat' : memory.label}</Text>
+                <Text style={styles.memoryValue}>{memory.value}</Text>
               </View>
-              <View style={styles.summaryItem}>
-                <Text style={styles.summaryValue}>{Math.round(totalVolume / 1000)}k</Text>
-                <Text style={styles.summaryLabel}>Volume (kg)</Text>
-              </View>
-              <View style={styles.summaryItem}>
-                <Text style={styles.summaryValue}>{Math.round(totalDuration / 60)}</Text>
-                <Text style={styles.summaryLabel}>Minutes</Text>
-              </View>
+              {isFromChat(memory) ? (
+                <Pressable onPress={() => forget(memory)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Forget: ${memory.value}`}>
+                  <MaterialCommunityIcons name="close-circle-outline" size={20} color={colors.mutedText} />
+                </Pressable>
+              ) : null}
             </View>
-
-            {/* Recent sessions */}
-            {recentWorkouts.map((w: SavedWorkoutSession) => (
-              <View key={w.id} style={styles.workoutRow}>
-                <View style={styles.workoutIconWrap}>
-                  <MaterialCommunityIcons name="dumbbell" size={16} color={colors.primary} />
-                </View>
-                <View style={styles.workoutInfo}>
-                  <Text style={styles.workoutName} numberOfLines={1}>{w.name}</Text>
-                  <Text style={styles.workoutMeta}>
-                    {w.exercises.length} exercises • {Math.round(w.durationSeconds / 60)} min
-                  </Text>
-                </View>
-                <Text style={styles.workoutDate}>
-                  {new Date(w.date).toLocaleDateString('en', { month: 'short', day: 'numeric' })}
-                </Text>
-              </View>
-            ))}
-          </>
+          ))
         )}
       </View>
 
-      {/* ─── Protein History ─── */}
-      {proteinHistory.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Protein History (7 Days)</Text>
-          <View style={styles.chartRow}>
-            {proteinHistory.map((day, i) => {
-              const maxP = Math.max(...proteinHistory.map((d) => d.totalGrams), 1);
-              const barHeight = Math.max((day.totalGrams / maxP) * 60, 4);
-              const dayLabel = new Date(day.date).toLocaleDateString('en', { weekday: 'short' }).charAt(0);
-              const isExpanded = expandedProteinDay === day.date;
-              return (
-                <Pressable key={i} onPress={() => setExpandedProteinDay(isExpanded ? null : day.date)} style={styles.chartBarWrap}>
-                  <Text style={styles.chartBarValue}>{day.totalGrams > 0 ? `${day.totalGrams}g` : ''}</Text>
-                  <View style={[styles.chartBar, { height: barHeight, backgroundColor: isExpanded ? colors.secondary : colors.primary }]} />
-                  <Text style={styles.chartDayLabel}>{dayLabel}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Expanded day detail */}
-          {expandedProteinDay && (() => {
-            const dayData = proteinHistory.find((d) => d.date === expandedProteinDay);
-            if (!dayData || dayData.meals.length === 0) return (
-              <View style={styles.proteinDetail}>
-                <Text style={styles.proteinDetailTitle}>
-                  {new Date(expandedProteinDay).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' })}
-                </Text>
-                <Text style={styles.emptyText}>No meals logged</Text>
-              </View>
-            );
-            return (
-              <View style={styles.proteinDetail}>
-                <Text style={styles.proteinDetailTitle}>
-                  {new Date(expandedProteinDay).toLocaleDateString('en', { weekday: 'long', month: 'short', day: 'numeric' })} — {dayData.totalGrams}g total
-                </Text>
-                {dayData.meals.map((meal) => (
-                  <View key={meal.id} style={styles.proteinMealRow}>
-                    <Text style={styles.proteinMealName} numberOfLines={1}>{meal.meal_name}</Text>
-                    <Text style={styles.proteinMealGrams}>{meal.protein_grams}g</Text>
-                  </View>
-                ))}
-              </View>
-            );
-          })()}
-        </View>
-      )}
-
-      {/* ─── Goals Overview ─── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Daily Targets</Text>
-        <View style={styles.goalsGrid}>
-          <GoalChip icon="shoe-print" label="Steps" value={user?.stepGoal?.toLocaleString() || '0'} />
-          <GoalChip icon="fire" label="Calories" value={`${user?.calorieGoal || 0} kcal`} />
-          <GoalChip icon="food-drumstick" label="Protein" value={`${user?.proteinGoal || 0}g`} />
-          <GoalChip icon="power-sleep" label="Sleep" value={`${user?.sleepGoal || 0}h`} />
-        </View>
+      {/* ─── Settings and data ─── */}
+      <View style={[styles.section, styles.listSection]}>
+        <Row icon="heart-pulse" iconColor={colors.success} title="Health Connect" subtitle={healthText} action={healthAction} />
+        <Row icon="chat-processing-outline" title="Chat history" subtitle="Your past conversations with Vyana AI" onPress={() => navigation.navigate('ChatHistory')} />
+        <Row
+          icon="dumbbell"
+          title="Workout history"
+          subtitle={workoutCount === 0 ? 'No workouts yet' : `${workoutCount} workout${workoutCount === 1 ? '' : 's'} · progress is in the Gym`}
+          onPress={() => navigation.navigate('SavedWorkouts', { mode: 'history' })}
+        />
+        <Row icon="account-edit-outline" title="Edit profile" subtitle="Details, goals, diet and health notes" onPress={() => navigation.navigate('EditProfile')} last />
       </View>
 
-      {/* ─── Edit Button ─── */}
-      <Pressable
-        style={({ pressed }) => [styles.editBtn, pressed && { opacity: 0.8 }]}
-        onPress={() => navigation.navigate('EditProfile')}
-      >
-        <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.primary} />
-        <Text style={styles.editBtnText}>Edit Your Info</Text>
-      </Pressable>
+      <View style={styles.privacy}>
+        <MaterialCommunityIcons name="shield-lock-outline" size={16} color={colors.mutedText} />
+        <Text style={styles.privacyText}>
+          Your data is saved only on this phone: no account, no cloud. To answer, Vyana AI sends your message with a summary of your profile and
+          recent activity to its AI service. Weather sends your location to Open-Meteo.
+        </Text>
+      </View>
+      <Text style={styles.version}>Vyana {Constants.expoConfig?.version ?? ''}</Text>
     </ScreenContainer>
   );
 }
 
-// ─── GoalChip ─────────────────────────────────────────────────────────────────
-
-function GoalChip({ icon, label, value }: { icon: any; label: string; value: string }) {
+function Stat({ value, label, small = false }: { value: string; label: string; small?: boolean }) {
   return (
-    <View style={styles.goalChip}>
+    <View style={styles.statItem}>
+      <Text style={[styles.statValue, small && styles.statValueSmall]} numberOfLines={small ? 2 : 1} adjustsFontSizeToFit={!small}>
+        {value}
+      </Text>
+      <Text style={styles.statLabel} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function Goal({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+  return (
+    <View style={styles.goal}>
       <MaterialCommunityIcons name={icon} size={16} color={colors.primary} />
       <Text style={styles.goalValue}>{value}</Text>
       <Text style={styles.goalLabel}>{label}</Text>
@@ -300,13 +216,57 @@ function GoalChip({ icon, label, value }: { icon: any; label: string; value: str
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
+function Row({
+  icon,
+  iconColor = colors.primary,
+  title,
+  subtitle,
+  onPress,
+  action,
+  last = false,
+}: {
+  icon: IconName;
+  iconColor?: string;
+  title: string;
+  subtitle: string;
+  onPress?: () => void;
+  action?: { label: string; run: () => void } | null;
+  last?: boolean;
+}) {
+  const content = (
+    <>
+      <View style={[styles.rowIcon, { backgroundColor: `${iconColor}18` }]}>
+        <MaterialCommunityIcons name={icon} size={18} color={iconColor} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.rowTitle}>{title}</Text>
+        <Text style={styles.rowSubtitle} numberOfLines={2}>
+          {subtitle}
+        </Text>
+      </View>
+      {action ? (
+        <Pressable style={styles.rowButton} onPress={action.run} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${action.label} ${title}`}>
+          <Text style={styles.rowButtonText}>{action.label}</Text>
+        </Pressable>
+      ) : onPress ? (
+        <MaterialCommunityIcons name="chevron-right" size={20} color={colors.mutedText} />
+      ) : null}
+    </>
+  );
+  return onPress ? (
+    <Pressable style={({ pressed }) => [styles.row, !last && styles.rowBorder, pressed && { opacity: 0.7 }]} onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
+      {content}
+    </Pressable>
+  ) : (
+    <View style={[styles.row, !last && styles.rowBorder]}>{content}</View>
+  );
+}
 
 const styles = StyleSheet.create({
-  profileHeader: {
+  header: {
     alignItems: 'center',
     gap: 6,
-    paddingVertical: spacing.md,
+    paddingTop: spacing.md,
   },
   avatarRing: {
     width: 98,
@@ -318,16 +278,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  profileName: {
+  name: {
     fontSize: 22,
     fontFamily: 'Poppins_700Bold',
     color: colors.text,
     marginTop: spacing.sm,
   },
-  profileMeta: {
+  meta: {
     fontSize: 13,
     fontFamily: 'Poppins_400Regular',
     color: colors.mutedText,
+  },
+  goalChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  goalChipText: {
+    fontSize: 12,
+    fontFamily: 'Poppins_600SemiBold',
   },
   statsRow: {
     flexDirection: 'row',
@@ -342,11 +316,17 @@ const styles = StyleSheet.create({
   statItem: {
     flex: 1,
     alignItems: 'center',
+    paddingHorizontal: 4,
   },
   statValue: {
     color: colors.text,
-    fontSize: 13,
+    fontSize: 18,
     fontFamily: 'Poppins_700Bold',
+  },
+  statValueSmall: {
+    fontSize: 12,
+    lineHeight: 15,
+    textAlign: 'center',
   },
   statLabel: {
     color: colors.mutedText,
@@ -356,25 +336,8 @@ const styles = StyleSheet.create({
   },
   statDivider: {
     width: 1,
-    height: 28,
+    height: 32,
     backgroundColor: colors.border,
-  },
-  editBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: `${colors.primary}40`,
-    backgroundColor: `${colors.primary}10`,
-  },
-  editBtnText: {
-    color: colors.primary,
-    fontSize: 13,
-    fontFamily: 'Poppins_600SemiBold',
   },
   section: {
     backgroundColor: colors.card,
@@ -383,6 +346,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)',
+  },
+  listSection: {
+    paddingVertical: spacing.xs,
+    gap: 0,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -394,169 +361,116 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: 'Poppins_600SemiBold',
   },
-  seeAllText: {
+  link: {
     color: colors.primary,
     fontSize: 12,
     fontFamily: 'Poppins_600SemiBold',
   },
-  activityRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  activityCard: {
-    flex: 1,
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: radius.md,
-    paddingVertical: spacing.sm,
-    gap: 2,
-  },
-  activityValue: {
-    color: colors.text,
-    fontSize: 16,
-    fontFamily: 'Poppins_700Bold',
-  },
-  activityLabel: {
-    color: colors.mutedText,
-    fontSize: 10,
-    fontFamily: 'Poppins_400Regular',
-  },
-  chartRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-around',
-    height: 80,
-    paddingTop: spacing.sm,
-  },
-  chartBarWrap: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  chartBar: {
-    width: 20,
-    borderRadius: 6,
-  },
-  chartDayLabel: {
-    color: colors.mutedText,
-    fontSize: 10,
-    fontFamily: 'Poppins_600SemiBold',
-  },
-  workoutSummary: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: radius.md,
-    paddingVertical: spacing.sm,
-  },
-  summaryItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  summaryValue: {
-    color: colors.text,
-    fontSize: 16,
-    fontFamily: 'Poppins_700Bold',
-  },
-  summaryLabel: {
-    color: colors.mutedText,
-    fontSize: 10,
-    fontFamily: 'Poppins_400Regular',
-  },
-  workoutRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  workoutIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: `${colors.primary}15`,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  workoutInfo: {
-    flex: 1,
-  },
-  workoutName: {
-    color: colors.text,
-    fontSize: 13,
-    fontFamily: 'Poppins_600SemiBold',
-  },
-  workoutMeta: {
-    color: colors.mutedText,
-    fontSize: 11,
-    fontFamily: 'Poppins_400Regular',
-  },
-  workoutDate: {
-    color: colors.mutedText,
-    fontSize: 11,
-    fontFamily: 'Poppins_500Medium',
-  },
-  emptyText: {
+  muted: {
     color: colors.mutedText,
     fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: spacing.md,
+    fontFamily: 'Poppins_400Regular',
   },
   goalsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
-  goalChip: {
-    width: '47%',
-    flexDirection: 'row',
+  goal: {
+    flexBasis: '30%',
+    flexGrow: 1,
     alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: radius.md,
+    gap: 2,
     paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.03)',
   },
   goalValue: {
     color: colors.text,
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: 'Poppins_600SemiBold',
-    flex: 1,
   },
   goalLabel: {
     color: colors.mutedText,
     fontSize: 10,
     fontFamily: 'Poppins_400Regular',
   },
-  proteinDetail: {
-    marginTop: spacing.sm,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: radius.md,
-    padding: spacing.sm,
-  },
-  proteinDetailTitle: {
-    color: colors.text,
-    fontSize: 12,
-    fontFamily: 'Poppins_600SemiBold',
-    marginBottom: spacing.xs,
-  },
-  proteinMealRow: {
+  memoryRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 3,
+    gap: spacing.sm,
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
-  proteinMealName: {
+  memoryLabel: {
+    color: colors.mutedText,
+    fontSize: 11,
+    fontFamily: 'Poppins_500Medium',
+  },
+  memoryValue: {
     color: colors.text,
-    fontSize: 12,
-    flex: 1,
+    fontSize: 13,
+    fontFamily: 'Poppins_400Regular',
   },
-  proteinMealGrams: {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  rowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  rowIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontFamily: 'Poppins_600SemiBold',
+  },
+  rowSubtitle: {
+    color: colors.mutedText,
+    fontSize: 12,
+    fontFamily: 'Poppins_400Regular',
+  },
+  rowButton: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: `${colors.primary}55`,
+    backgroundColor: `${colors.primary}14`,
+  },
+  rowButtonText: {
     color: colors.primary,
     fontSize: 12,
     fontFamily: 'Poppins_600SemiBold',
   },
-  chartBarValue: {
+  privacy: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xs,
+  },
+  privacyText: {
+    flex: 1,
     color: colors.mutedText,
-    fontSize: 9,
-    fontFamily: 'Poppins_600SemiBold',
-    marginBottom: 2,
+    fontSize: 12,
+    fontFamily: 'Poppins_400Regular',
+    lineHeight: 18,
+  },
+  version: {
+    color: 'rgba(107,114,128,0.6)',
+    fontSize: 11,
+    fontFamily: 'Poppins_400Regular',
+    textAlign: 'center',
+    marginBottom: spacing.xl,
   },
 });

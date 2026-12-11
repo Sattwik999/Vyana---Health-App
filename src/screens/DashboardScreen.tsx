@@ -75,10 +75,12 @@ import {
   deleteSleepLog,
   getSleepLogsByDateWithId,
   getWaterGlasses,
+  getProteinHistory,
   setWaterGlasses,
   updateTodayMetrics,
   type MealLogEntry,
   type DailyMetrics,
+  type DailyProteinSummary,
   type SleepLogEntry,
 } from '../services/offlineDatabase';
 
@@ -308,6 +310,7 @@ const navigation = useNavigation<any>();
   const sessions = useWorkoutStore((state) => state.sessions);
   const [bodyWeight, setBodyWeight] = useState<number | null>(null);
   const [waterGlasses, setWaterGlassesState] = useState(0);
+  const [proteinHistory, setProteinHistory] = useState<DailyProteinSummary[]>([]);
   const tasks = useRoutineStore((state) => state.tasks);
   const toggleTask = useRoutineStore((state) => state.toggleTask);
   const customPlans = useWorkoutPlanStore((state) => state.customPlans);
@@ -384,13 +387,14 @@ const navigation = useNavigation<any>();
   const loadTodayData = useCallback(async () => {
     const request = ++loadRequest.current;
     try {
-      const [metrics, meals, sleepTotal, sleepLogs, water, profile] = await Promise.all([
+      const [metrics, meals, sleepTotal, sleepLogs, water, profile, history] = await Promise.all([
         getOrCreateTodayMetrics(),
         getMealLogsByDate(),
         getTotalSleepByDate(),
         getSleepLogsByDateWithId(),
         getWaterGlasses(),
         getUserProfile().catch(() => null),
+        getProteinHistory(7).catch(() => []),
       ]);
       // Only the newest load may update the screen (an older one could finish later).
       if (request !== loadRequest.current) return;
@@ -400,6 +404,7 @@ const navigation = useNavigation<any>();
       setTodaySleepLogs(sleepLogs);
       setWaterGlassesState(water);
       setBodyWeight(bodyWeightKg(profile));
+      setProteinHistory(history);
     } catch (error) {
       console.warn("[Dashboard] Could not load today's data:", error);
     }
@@ -738,6 +743,7 @@ const navigation = useNavigation<any>();
         proteinTotal={protein}
         proteinGoal={proteinGoal}
         todayMeals={todayMeals}
+        history={proteinHistory}
         onAddProtein={handleAddProtein}
         onAddMeal={handleAddMeal}
         onDeleteMeal={handleDeleteMeal}
