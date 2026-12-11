@@ -480,6 +480,51 @@ const req = (p) => require(path.join(compiled, p));
   check('a skipped rest cancels its alert', !scheduled.has(restId));
   check('no alert for a rest that has already ended', (await reminders.scheduleRestTimerAlert(0.4, 'Squat')) === null);
 
+  section('Starting workouts and the finish summary');
+  const start = req('utils/workoutStart.js');
+  const { summarizeWorkout } = req('utils/workoutSummary.js');
+  const categories = [['Quads & Glutes', 'Legs'], ['Lats', 'Back'], ['Rear Delts', 'Shoulders'], ['Biceps & Forearms', 'Biceps'], ['Upper Chest', 'Chest'],
+    ['Posterior Chain', 'Back'], ['Core & Cardio', 'Abs'], ['Full Body & Cardio', 'Legs'], ['Side Delts', 'Shoulders'], ['Mid Back', 'Back'], ['Calves', 'Legs'], ['Triceps', 'Triceps']];
+  const wrongCategory = categories.filter(([label, want]) => start.categoryFor(label) !== want);
+  check('plan muscle labels map to the right muscle group', wrongCategory.length === 0, wrongCategory.map(([l]) => `${l} → ${start.categoryFor(l)}`).join(', '));
+  const allPlanExercises = curatedWorkoutPlans.flatMap((plan) => plan.days.flatMap((day) => start.fromPlanDay(plan, day).exercises));
+  check('every plan exercise can be started', allPlanExercises.length > 0 && allPlanExercises.every((e) => e.template.name && ['Chest', 'Back', 'Shoulders', 'Legs', 'Abs', 'Biceps', 'Triceps'].includes(e.template.category) && e.sets >= 1));
+  const firstPlan = curatedWorkoutPlans[0], firstDay = firstPlan.days[0];
+  const dayRequest = start.fromPlanDay(firstPlan, firstDay);
+  const bench = dayRequest.exercises[0];
+  check('a plan day keeps its name, sets, target and rest', dayRequest.title === `${firstPlan.name} · ${firstDay.dayName}` && bench.template.category === 'Chest'
+    && bench.sets === firstDay.exercises[0].sets && bench.targetReps === firstDay.exercises[0].reps && bench.restSeconds === firstDay.exercises[0].restSeconds, JSON.stringify(bench));
+  check('catalog exercises keep their catalog details', bench.template.name === 'Barbell Bench Press' && bench.template.equipment === 'Barbell');
+  const pullUp = start.templateFor('Pull-Up (or Lat Pulldown)', 'Lats');
+  check('exercises outside the catalog get a muscle group from the plan', pullUp.category === 'Back' && pullUp.name === 'Pull-Up (or Lat Pulldown)');
+  check('target reps start at the low end', start.firstNumber('8-12') === 8 && start.firstNumber('10 each side') === 10 && start.firstNumber(undefined) === null);
+
+  const past = { id: 'p1', name: 'Push day', date: TODAY, durationSeconds: 1, totalVolume: 1, exercises: [
+    { name: 'Barbell Bench Press', category: 'Chest', sets: 3, reps: '6', weight: '65', setLog: [{ weight: 60, reps: 8, completed: true }, { weight: 62.5, reps: 8, completed: true }, { weight: 65, reps: 6, completed: false }] },
+    { name: 'Push Ups', category: 'Chest', sets: 2, reps: '15', weight: '0' },
+  ] };
+  const again = start.fromSession(past);
+  check('starting a past workout again keeps its exact sets', again.title === 'Push day' && again.exercises[0].setLog.length === 3 && again.exercises[0].setLog[1].weight === 62.5);
+  check('older workouts without every set repeat their last set', again.exercises[1].sets === 2 && again.exercises[1].setLog.every((s) => s.reps === 15));
+  const older = { ...past, id: 'p0', exercises: [{ ...past.exercises[0], setLog: [{ weight: 50, reps: 10, completed: true }] }] };
+  const lastSets = start.lastSetsFor('barbell bench press', [past, older]);
+  check('"previous" uses the most recent workout\'s done sets', lastSets.length === 2 && lastSets[1].weight === 62.5);
+
+  const historyFor = (weight, reps) => ({ workouts: [{ id: 'h', workoutType: 'chest', exerciseName: 'Barbell Bench Press', sets: 3, reps, weight, notes: '', date: TODAY }], sessions: [] });
+  const today = [{ name: 'Barbell Bench Press', sets: [{ weight: '60', reps: '8', completed: true }, { weight: '62.5', reps: '8', completed: true }, { weight: '65', reps: '5', completed: false }] }];
+  let result = summarizeWorkout(today, historyFor(60, 8));
+  check('summary counts ticked sets: sets done and volume', result.setsDone === 2 && result.volume === 980, JSON.stringify(result));
+  check('better than last time, and a new record', result.exercises[0].change === 'up' && result.exercises[0].record && result.exercises[0].best.weight === 62.5);
+  result = summarizeWorkout(today, historyFor(70, 5));
+  check('lower than last time: no record', result.exercises[0].change === 'down' && !result.exercises[0].record);
+  result = summarizeWorkout(today, { workouts: [], sessions: [] });
+  check('first time doing an exercise is not called a record', result.exercises[0].change === 'first' && !result.exercises[0].record);
+  result = summarizeWorkout(today, { workouts: [], sessions: [{ ...past, exercises: [{ ...past.exercises[0], setLog: [{ weight: 70, reps: 3, completed: true }] }] }] });
+  check('records also count heavier sets in past workouts', !result.exercises[0].record);
+  const unticked = [{ name: 'Squat', sets: [{ weight: '80', reps: '5', completed: false }, { weight: '80', reps: '5', completed: false }, { weight: '0', reps: '', completed: false }] }];
+  result = summarizeWorkout(unticked, { workouts: [], sessions: [] });
+  check('if nothing was ticked, every set with reps counts', result.setsDone === 2 && result.volume === 800);
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

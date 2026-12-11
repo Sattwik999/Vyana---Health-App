@@ -11,7 +11,9 @@ import {
   useSavedWorkoutStore,
   type SavedWorkoutSession,
 } from '../store/useSavedWorkoutStore';
+import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
 import { useWorkoutStore } from '../store/useWorkoutStore';
+import { fromSession } from '../utils/workoutStart';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -25,6 +27,13 @@ export function SavedWorkoutsScreen() {
   const sessions = useWorkoutStore((s) => s.sessions);
   const deleteSession = useWorkoutStore((s) => s.deleteSession);
   const savedWorkouts = history ? sessions : saved;
+  const startWorkout = useWorkoutStartStore((s) => s.start);
+
+  /** Opens the Gym with this workout's exercises and sets, ready to do again. */
+  const startAgain = (workout: SavedWorkoutSession) => {
+    startWorkout(fromSession(workout));
+    navigation.popTo('HomeTabs', { screen: 'Gym' });
+  };
   const deleteSavedWorkout = history ? deleteSession : deleteSaved;
 
   const formatDuration = (seconds: number) => {
@@ -124,6 +133,16 @@ export function SavedWorkoutsScreen() {
                     </View>
                   ))}
                 </View>
+
+                <Pressable
+                  style={({ pressed }) => [styles.startAgain, pressed && { opacity: 0.8 }]}
+                  onPress={() => startAgain(workout)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start ${workout.name} again`}
+                >
+                  <MaterialCommunityIcons name="replay" size={18} color={colors.primary} />
+                  <Text style={styles.startAgainText}>Start again</Text>
+                </Pressable>
               </View>
             ))}
           </View>
@@ -230,6 +249,22 @@ const styles = StyleSheet.create({
     color: colors.mutedText,
     fontFamily: 'Poppins_400Regular',
     fontSize: 12,
+  },
+  startAgain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(6,182,212,0.35)',
+    backgroundColor: 'rgba(6,182,212,0.06)',
+  },
+  startAgainText: {
+    color: colors.primary,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
   },
   exerciseList: {
     gap: spacing.xs,

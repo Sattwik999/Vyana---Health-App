@@ -6,6 +6,7 @@ import {
   Alert,
   AppState,
   Image,
+  ScrollView,
   Vibration,
   Modal,
   Pressable,
@@ -25,7 +26,10 @@ import { toLocalDateKey } from '../utils/date';
 import { getExerciseDetail } from '../data/exerciseDetails';
 import { getStoredJson, setStoredJson } from '../services/offlineDatabase';
 import { cancelReminders, scheduleRestTimerAlert } from '../services/reminders';
-import type { SavedWorkoutSession } from '../types/models';
+import type { SavedWorkoutSession, WorkoutSetRecord } from '../types/models';
+import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
+import { firstNumber, lastSetsFor } from '../utils/workoutStart';
+import { summarizeWorkout, type WorkoutSummaryData } from '../utils/workoutSummary';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutStore } from '../store/useWorkoutStore';
 import { useSavedWorkoutStore } from '../store/useSavedWorkoutStore';
@@ -44,6 +48,8 @@ type WorkoutSetState = {
   weight: string;
   reps: string;
   completed: boolean;
+  /** This set last time, "60×8". */
+  previous?: string;
 };
 
 type WorkoutExerciseState = {
@@ -53,6 +59,18 @@ type WorkoutExerciseState = {
   restTimerEnabled: boolean;
   previousLabel: string;
   sets: WorkoutSetState[];
+  /** A plan's target, "4 × 8-12". */
+  target?: string;
+  /** A plan's rest between sets; otherwise the Settings rest length. */
+  restSeconds?: number;
+};
+
+/** How to build an exercise: from a plan (sets, target, rest) or a past workout (exact sets). */
+type ExerciseStartOptions = {
+  sets?: number;
+  targetReps?: string;
+  setLog?: WorkoutSetRecord[];
+  restSeconds?: number;
 };
 
 type WorkoutSettings = {
@@ -103,6 +121,8 @@ type ActiveWorkoutSnapshot = {
   startedAt: number;
   exercises: WorkoutExerciseState[];
   minimized: boolean;
+  /** "Push Pull Legs · Day 1 - Push" when started from a plan. */
+  title?: string;
 };
 
 /** The saved workout in progress, if it can be read back. */
@@ -113,7 +133,13 @@ function readActiveWorkout(value: unknown): ActiveWorkoutSnapshot | null {
   const readable = saved.exercises.every(
     (exercise) => typeof exercise?.id === 'string' && typeof exercise.template?.name === 'string' && Array.isArray(exercise.sets),
   );
-  return readable ? { startedAt: saved.startedAt, exercises: saved.exercises, minimized: Boolean(saved.minimized) } : null;
+  if (!readable) return null;
+  return {
+    startedAt: saved.startedAt,
+    exercises: saved.exercises,
+    minimized: Boolean(saved.minimized),
+    title: typeof saved.title === 'string' ? saved.title : undefined,
+  };
 }
 
 function readSettings(value: unknown): WorkoutSettings | null {
@@ -145,6 +171,9 @@ export function GymScreen() {
   const addWorkout = useWorkoutStore((state) => state.addWorkout);
   const addSavedWorkout = useSavedWorkoutStore((state) => state.addSavedWorkout);
   const addSession = useWorkoutStore((state) => state.addSession);
+  const sessions = useWorkoutStore((state) => state.sessions);
+  const startRequest = useWorkoutStartStore((state) => state.request);
+  const clearStartRequest = useWorkoutStartStore((state) => state.clear);
   const insets = useSafeAreaInsets();
   const savedWorkouts = useSavedWorkoutStore((state) => state.savedWorkouts);
 
@@ -168,6 +197,10 @@ export function GymScreen() {
   const [countdownSeconds, setCountdownSeconds] = useState<number>(0);
   const [countdownActive, setCountdownActive] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  // Set when the workout came from a plan or a past workout; otherwise named from its muscles.
+  const [workoutTitle, setWorkoutTitle] = useState<string | null>(null);
+  const [summary, setSummary] = useState<WorkoutSummaryData | null>(null);
+  const [saveAsRoutine, setSaveAsRoutine] = useState(false);
 
   // Counted from the start time rather than tick by tick, so it stays right after the app
   // was in the background or closed.
@@ -189,7 +222,10 @@ export function GymScreen() {
   const sessionActiveRef = useRef(sessionActive);
   sessionActiveRef.current = sessionActive;
   const snapshotRef = useRef<ActiveWorkoutSnapshot | null>(null);
-  snapshotRef.current = sessionActive && startedAt !== null ? { startedAt, exercises, minimized: isMinimized } : null;
+  snapshotRef.current =
+    sessionActive && startedAt !== null ? { startedAt, exercises, minimized: isMinimized, title: workoutTitle ?? undefined } : null;
+  // True once the saved workout was read, so a workout handed over from a plan waits for it.
+  const [restored, setRestored] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,13 +239,17 @@ export function GymScreen() {
         if (saved && !sessionActiveRef.current) {
           setExercises(saved.exercises);
           setStartedAt(saved.startedAt);
+          setWorkoutTitle(saved.title ?? null);
           setIsMinimized(saved.minimized);
           setSessionActive(true);
         }
       })
       .catch((error) => console.warn('Could not restore the workout in progress', error))
       .finally(() => {
-        if (!cancelled) restoredRef.current = true;
+        if (!cancelled) {
+          restoredRef.current = true;
+          setRestored(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -222,7 +262,7 @@ export function GymScreen() {
       setStoredJson(ACTIVE_WORKOUT_KEY, snapshotRef.current).catch(warnNotSaved);
     }, 400);
     return () => clearTimeout(timer);
-  }, [sessionActive, startedAt, exercises, isMinimized]);
+  }, [sessionActive, startedAt, exercises, isMinimized, workoutTitle]);
 
   // Save straight away when the app goes to the background, where Android may close it.
   useEffect(() => {
@@ -238,6 +278,41 @@ export function GymScreen() {
     if (!restoredRef.current) return;
     setStoredJson(GYM_SETTINGS_KEY, settings).catch((error) => console.warn('Could not save Gym settings', error));
   }, [settings]);
+
+  // ── Starting from a plan day or a past workout ──
+  useEffect(() => {
+    if (!startRequest || !restored) return;
+    clearStartRequest();
+    const planned = startRequest.exercises.map((item) =>
+      makeExercise(item.template, { sets: item.sets, targetReps: item.targetReps, setLog: item.setLog, restSeconds: item.restSeconds }),
+    );
+    const begin = (mode: 'replace' | 'add') => {
+      if (mode === 'replace') {
+        skipRest();
+        setExercises(planned);
+        setStartedAt(Date.now());
+        setWorkoutTitle(startRequest.title);
+        // Open the first exercise; the rest wait their turn.
+        setExpandedExercises(Object.fromEntries(planned.slice(1).map((exercise) => [exercise.id, false])));
+      } else {
+        setExercises((current) => [...current, ...planned]);
+        setStartedAt((current) => current ?? Date.now());
+      }
+      setSessionActive(true);
+      setIsMinimized(false);
+    };
+    if (sessionActive && exercises.length > 0) {
+      Alert.alert('A workout is in progress', `Start "${startRequest.title}" instead, or add its exercises to this one?`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Add to it', onPress: () => begin('add') },
+        { text: 'Start new', style: 'destructive', onPress: () => begin('replace') },
+      ]);
+    } else {
+      begin('replace');
+    }
+    // makeExercise reads the latest history and settings; the request is what triggers this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startRequest, restored]);
 
   // ── Rest timer: starts when a set is ticked ──
   const [rest, setRest] = useState<{ endsAt: number; exerciseName: string } | null>(null);
@@ -333,6 +408,8 @@ export function GymScreen() {
 
 const resetWorkout = () => {
   skipRest();
+  setWorkoutTitle(null);
+  setSummary(null);
   setSessionActive(false);
   setIsMinimized(false); // Add this line
   setStartedAt(null);
@@ -341,67 +418,49 @@ const resetWorkout = () => {
   setPickerVisible(false);
   setSettingsVisible(false);
 };
+  const summarizeCurrent = () =>
+    summarizeWorkout(
+      exercises.map((exercise) => ({ name: exercise.template.name, sets: exercise.sets })),
+      { workouts, sessions },
+    );
+
+  /** Shows the summary. Nothing is logged until Done, so closing the app here loses nothing. */
   const finishWorkout = () => {
+    if (exercises.length === 0) {
+      Alert.alert('Nothing to finish yet', 'Add an exercise, or discard this workout.');
+      return;
+    }
+    setSaveAsRoutine(false);
+    setSummary(summarizeCurrent());
+  };
+
+  const completeWorkout = () => {
+    const result = summarizeCurrent();
     const date = toLocalDateKey();
-
-    // Log the workout to history. Done when the user answers below, so a workout restored
-    // after the app closed during this question isn't logged twice.
-    const logHistory = () => {
-      addSession(buildSession(`session-${Date.now()}`, workoutName(exercises)));
-      logExercises();
-    };
-    const logExercises = () => exercises.forEach((exercise) => {
-      const lastSet = [...exercise.sets].reverse().find((set) => set.weight || set.reps);
-      const reps = Number(lastSet?.reps || exercise.sets[0]?.reps || settings.defaultReps || 0);
-      const weight = Number(lastSet?.weight || exercise.sets[0]?.weight || 0);
-
+    const title = workoutTitle ?? workoutName(exercises);
+    addSession(buildSession(`session-${Date.now()}`, title));
+    if (saveAsRoutine) saveWorkoutSession(title);
+    // Each exercise's best set today becomes "last time" for next time.
+    exercises.forEach((exercise, index) => {
+      const done = result.exercises[index];
+      if (!done?.best) return;
       addWorkout({
         id: `${exercise.id}-${Date.now()}`,
         workoutType: exercise.template.category.toLowerCase(),
         exerciseName: exercise.template.name,
-        sets: exercise.sets.length,
-        reps,
-        weight,
+        sets: done.setsDone,
+        reps: done.best.reps,
+        weight: done.best.weight,
         notes: exercise.notes.trim(),
         date,
       });
     });
-
-    // Ask user if they want to save this workout as a template
-    Alert.alert(
-      'Workout Complete!',
-      'Do you want to save this workout for future use?',
-      [
-        {
-          text: 'No Thanks',
-          style: 'cancel',
-          onPress: () => {
-            logHistory();
-            resetWorkout();
-          },
-        },
-        {
-          text: 'Save',
-          onPress: () => {
-            logHistory();
-            saveWorkoutSession(workoutName(exercises));
-            resetWorkout();
-          },
-        },
-      ],
-    );
+    resetWorkout();
   };
 
   /** The workout as it stands, with every set, for history and Saved Workouts. */
   const buildSession = (id: string, name: string): SavedWorkoutSession => {
-    const volume = exercises.reduce((sum, exercise) => {
-      return (
-        sum +
-        exercise.sets.reduce((exVol, set) => {
-          return exVol + (Number(set.weight) || 0) * (Number(set.reps) || 0);
-        }, 0)
-      );
-    }, 0);
+    const volume = summarizeCurrent().volume;
 
     return {
       id,
@@ -486,33 +545,46 @@ const resetWorkout = () => {
     setSettingsVisible(true);
   };
 
-  const addExercise = (template: ExerciseTemplate) => {
-    // History is newest first, so this is the last time it was done.
+  /**
+   * An exercise ready to log: sets from a past workout (exact), or last time's sets for this
+   * exercise, or the plan's set count and target; weight from last time when there is one.
+   */
+  const makeExercise = (template: ExerciseTemplate, options: ExerciseStartOptions = {}): WorkoutExerciseState => {
+    // History is newest first, so these are the last time it was done.
     const previousEntry = workouts.find((workout) => workout.exerciseName.toLowerCase() === template.name.toLowerCase());
     const previousLabel = previousEntry ? formatSet(previousEntry.weight, previousEntry.reps) : '-';
-    const setCount = template.category === 'Abs'
-      ? Math.max(1, settings.defaultSetCount)
-      : settings.defaultSetCount;
-    const reps = template.category === 'Abs'
-      ? Math.max(15, settings.defaultReps)
-      : settings.defaultReps;
+    const lastSets = lastSetsFor(template.name, sessions);
+    const defaultReps = firstNumber(options.targetReps) ?? (template.category === 'Abs' ? Math.max(15, settings.defaultReps) : settings.defaultReps);
+    const count = options.setLog?.length ?? options.sets ?? lastSets?.length ?? Math.max(1, settings.defaultSetCount);
+    const stamp = Date.now();
 
-    const nextExercise: WorkoutExerciseState = {
-      id: `${template.id}-${Date.now()}`,
+    return {
+      id: `${template.id}-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
       template,
       notes: '',
       restTimerEnabled: settings.autoRestTimer,
       previousLabel,
-      sets: Array.from({ length: setCount }, (_, index) => ({
-        id: `${template.id}-set-${index + 1}-${Date.now()}`,
-        setNumber: index + 1,
-        weight: previousEntry && previousEntry.weight > 0 ? String(previousEntry.weight) : '0',
-        reps: reps.toString(),
-        completed: false,
-      })),
+      target: options.targetReps ? `${options.sets ?? count} × ${options.targetReps}` : undefined,
+      restSeconds: options.restSeconds,
+      sets: Array.from({ length: count }, (_, index) => {
+        const exact = options.setLog?.[index];
+        const previous = lastSets ? lastSets[Math.min(index, lastSets.length - 1)] : undefined;
+        const weight = exact?.weight ?? previous?.weight ?? previousEntry?.weight ?? 0;
+        const reps = exact?.reps || previous?.reps || defaultReps;
+        return {
+          id: `${template.id}-set-${index + 1}-${stamp}`,
+          setNumber: index + 1,
+          weight: weight > 0 ? String(weight) : '0',
+          reps: String(reps),
+          completed: false,
+          previous: previous && lastSets && index < lastSets.length ? `${previous.weight}×${previous.reps}` : undefined,
+        };
+      }),
     };
+  };
 
-    setExercises((current) => [...current, nextExercise]);
+  const addExercise = (template: ExerciseTemplate) => {
+    setExercises((current) => [...current, makeExercise(template)]);
     setSessionActive(true);
     setStartedAt((current) => current ?? Date.now());
   };
@@ -616,7 +688,7 @@ const resetWorkout = () => {
     const set = exercise?.sets.find((s) => s.id === setId);
     if (exercise && set && !set.completed) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-      if (exercise.restTimerEnabled) startRest(settings.restSeconds, exercise.template.name);
+      if (exercise.restTimerEnabled) startRest(exercise.restSeconds ?? settings.restSeconds, exercise.template.name);
     }
     setExercises((current) =>
       current.map((exercise) => {
@@ -769,8 +841,13 @@ const resetWorkout = () => {
                 {exercise.template.name}
               </Text>
               <Text variant="bodySmall" style={styles.exerciseMeta}>
-                {exercise.template.category} • {exercise.template.equipment}
+                {[exercise.template.category, exercise.template.equipment].filter(Boolean).join(' • ')}
               </Text>
+              {exercise.target ? (
+                <Text style={styles.exerciseTarget} numberOfLines={1}>
+                  Target {exercise.target} reps
+                </Text>
+              ) : null}
             </View>
           </Pressable>
 
@@ -810,7 +887,7 @@ const resetWorkout = () => {
                 onPress={() => toggleRestTimer(exercise.id)}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: exercise.restTimerEnabled }}
-                accessibilityLabel={`Rest timer ${formatRest(settings.restSeconds)}`}
+                accessibilityLabel={`Rest timer ${formatRest(exercise.restSeconds ?? settings.restSeconds)}`}
                 hitSlop={8}
               >
                 <MaterialCommunityIcons
@@ -819,13 +896,14 @@ const resetWorkout = () => {
                   color={exercise.restTimerEnabled ? colors.primary : colors.mutedText}
                 />
                 <Text style={[styles.exerciseInfoText, exercise.restTimerEnabled && { color: colors.primary }]}>
-                  {exercise.restTimerEnabled ? `Rest ${formatRest(settings.restSeconds)}` : 'Rest off'}
+                  {exercise.restTimerEnabled ? `Rest ${formatRest(exercise.restSeconds ?? settings.restSeconds)}` : 'Rest off'}
                 </Text>
               </Pressable>
             </View>
 
             <View style={styles.setTableHeader}>
               <Text style={styles.setHeaderSet}>SET</Text>
+              <Text style={styles.setHeaderPrevious}>PREVIOUS</Text>
               <Text style={styles.setHeaderKg}>KG</Text>
               <Text style={styles.setHeaderReps}>REPS</Text>
               <View style={styles.checkHeaderCell} />
@@ -834,6 +912,9 @@ const resetWorkout = () => {
             {exercise.sets.map((set) => (
               <View key={set.id} style={[styles.setRow, set.completed && styles.setRowCompleted]}>
                 <Text style={styles.setNumber}>{set.setNumber}</Text>
+                <Text style={styles.setPrevious} numberOfLines={1}>
+                  {set.previous ?? '—'}
+                </Text>
                 <TextInput
                   mode="flat"
                   value={set.weight}
@@ -1149,8 +1230,8 @@ const resetWorkout = () => {
           <MaterialCommunityIcons name="chevron-down" size={30} color={colors.text} />
         </Pressable>
 
-        <Text variant="titleLarge" style={styles.workoutTitle}>
-          Log Workouts
+        <Text variant="titleLarge" style={[styles.workoutTitle, workoutTitle ? styles.workoutTitleNamed : null]} numberOfLines={1}>
+          {workoutTitle ?? 'Log Workouts'}
         </Text>
 
         <View style={styles.workoutActions}>
@@ -1457,6 +1538,91 @@ return (
         </Pressable>
       </Modal>
 
+      <Modal visible={summary !== null} animationType="slide" transparent onRequestClose={() => setSummary(null)}>
+        <View style={styles.summaryBackdrop}>
+          {summary ? (
+            <View style={styles.summarySheet}>
+              <Text style={styles.summaryKicker}>Workout complete</Text>
+              <Text style={styles.summaryTitle} numberOfLines={2}>
+                {workoutTitle ?? workoutName(exercises)}
+              </Text>
+
+              <View style={styles.summaryStats}>
+                {[
+                  { label: 'Time', value: formatClock(elapsedSeconds), icon: 'clock-outline' as IconName },
+                  { label: 'Sets done', value: String(summary.setsDone), icon: 'checkbox-marked-outline' as IconName },
+                  { label: 'Volume', value: `${summary.volume.toLocaleString()} kg`, icon: 'weight-kilogram' as IconName },
+                ].map((stat) => (
+                  <View key={stat.label} style={styles.summaryStat}>
+                    <MaterialCommunityIcons name={stat.icon} size={18} color={colors.primary} />
+                    <Text style={styles.summaryStatValue}>{stat.value}</Text>
+                    <Text style={styles.summaryStatLabel}>{stat.label}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <ScrollView style={styles.summaryList} contentContainerStyle={{ gap: spacing.sm }}>
+                {summary.exercises.map((result, index) => (
+                  <View key={`${result.name}-${index}`} style={styles.summaryExerciseRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.summaryExercise} numberOfLines={1}>
+                        {result.name}
+                      </Text>
+                      <Text style={styles.summaryDetail}>
+                        {result.best ? `Best ${formatSet(result.best.weight, result.best.reps)}` : 'No sets done'}
+                        {result.lastTime ? ` · last time ${formatSet(result.lastTime.weight, result.lastTime.reps)}` : ''}
+                      </Text>
+                    </View>
+                    {result.record ? (
+                      <View style={[styles.summaryBadge, styles.summaryBadgeRecord]}>
+                        <MaterialCommunityIcons name="trophy-outline" size={14} color="#FACC15" />
+                        <Text style={[styles.summaryBadgeText, { color: '#FACC15' }]}>Record</Text>
+                      </View>
+                    ) : result.change === 'up' ? (
+                      <MaterialCommunityIcons name="arrow-up-bold" size={20} color={colors.success} accessibilityLabel="Better than last time" />
+                    ) : result.change === 'down' ? (
+                      <MaterialCommunityIcons name="arrow-down-bold" size={20} color={colors.mutedText} accessibilityLabel="Lower than last time" />
+                    ) : result.change === 'same' ? (
+                      <MaterialCommunityIcons name="equal" size={20} color={colors.mutedText} accessibilityLabel="Same as last time" />
+                    ) : result.change === 'first' ? (
+                      <View style={styles.summaryBadge}>
+                        <Text style={styles.summaryBadgeText}>First time</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ))}
+              </ScrollView>
+
+              <Pressable style={styles.summarySaveRow} onPress={() => setSaveAsRoutine((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: saveAsRoutine }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.settingsLabel}>Save to Saved Workouts</Text>
+                  <Text style={styles.settingsHint}>To start it again later. It's in your history either way.</Text>
+                </View>
+                <Switch
+                  value={saveAsRoutine}
+                  onValueChange={setSaveAsRoutine}
+                  trackColor={{ false: colors.border, true: colors.primary }}
+                  thumbColor={saveAsRoutine ? colors.text : colors.mutedText}
+                />
+              </Pressable>
+
+              <View style={styles.summaryButtons}>
+                <Pressable style={({ pressed }) => [styles.secondaryButton, styles.summaryButton, pressed && styles.buttonPressed]} onPress={() => setSummary(null)}>
+                  <Text variant="titleMedium" style={styles.secondaryButtonText}>
+                    Keep going
+                  </Text>
+                </Pressable>
+                <Pressable style={({ pressed }) => [styles.summaryDone, styles.summaryButton, pressed && styles.buttonPressed]} onPress={completeWorkout}>
+                  <Text variant="titleMedium" style={styles.summaryDoneText}>
+                    Done
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
       <Modal visible={settingsVisible} animationType="fade" transparent onRequestClose={() => setSettingsVisible(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.settingsSheet}>
@@ -1551,6 +1717,143 @@ return (
 
 
 const styles = StyleSheet.create({
+  workoutTitleNamed: {
+    flex: 1,
+    fontSize: 17,
+    textAlign: 'center',
+    marginHorizontal: spacing.sm,
+  },
+  exerciseTarget: {
+    color: colors.primary,
+    fontFamily: 'Poppins_500Medium',
+    fontSize: 12,
+  },
+  setHeaderPrevious: {
+    color: colors.mutedText,
+    fontSize: 11,
+    fontFamily: 'Poppins_600SemiBold',
+    flex: 1.1,
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  setPrevious: {
+    flex: 1.1,
+    textAlign: 'center',
+    color: colors.mutedText,
+    fontSize: 13,
+    fontFamily: 'Poppins_400Regular',
+  },
+  summaryBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+  summarySheet: {
+    maxHeight: '88%',
+    backgroundColor: colors.cardElevated,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    padding: spacing.xl,
+    gap: spacing.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  summaryKicker: {
+    color: colors.primary,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 12,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  summaryTitle: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 22,
+  },
+  summaryStats: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  summaryStat: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  summaryStatValue: {
+    color: colors.text,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 18,
+  },
+  summaryStatLabel: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  summaryList: {
+    maxHeight: 260,
+  },
+  summaryExerciseRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  summaryExercise: {
+    color: colors.text,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 14,
+  },
+  summaryDetail: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_400Regular',
+    fontSize: 12,
+  },
+  summaryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  summaryBadgeRecord: {
+    backgroundColor: 'rgba(250,204,21,0.12)',
+  },
+  summaryBadgeText: {
+    color: colors.mutedText,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 11,
+  },
+  summarySaveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  summaryButtons: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  summaryButton: {
+    flex: 1,
+  },
+  summaryDone: {
+    minHeight: 48,
+    borderRadius: radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  summaryDoneText: {
+    color: colors.background,
+    fontFamily: 'Poppins_700Bold',
+  },
   screen: {
     flex: 1,
     backgroundColor: colors.background,

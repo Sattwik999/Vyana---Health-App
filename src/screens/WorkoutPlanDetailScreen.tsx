@@ -22,6 +22,8 @@ import {
 import { planCoverImage } from '../data/planCovers';
 import type { RootStackParamList } from '../navigation/types';
 import { useWorkoutPlanStore } from '../store/useWorkoutPlanStore';
+import { useWorkoutStartStore } from '../store/useWorkoutStartStore';
+import { fromPlanDay } from '../utils/workoutStart';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 type RoutePropType = RouteProp<RootStackParamList, 'WorkoutPlanDetail'>;
@@ -36,6 +38,7 @@ export function WorkoutPlanDetailScreen() {
   const saveCuratedPlan = useWorkoutPlanStore((s) => s.saveCuratedPlan);
   const unsaveCuratedPlan = useWorkoutPlanStore((s) => s.unsaveCuratedPlan);
   const deleteCustomPlan = useWorkoutPlanStore((s) => s.deleteCustomPlan);
+  const startWorkout = useWorkoutStartStore((s) => s.start);
 
   const plan: WorkoutPlan | undefined =
     customPlans.find((p) => p.id === planId) ||
@@ -210,6 +213,20 @@ export function WorkoutPlanDetailScreen() {
                 <View key={item.id}>{renderExerciseCard({ item })}</View>
               ))}
             </View>
+            <Pressable
+              style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+              onPress={() => {
+                // The Gym picks this up and starts the day, with last time's weights filled in.
+                startWorkout(fromPlanDay(plan, currentDay));
+                navigation.popTo('HomeTabs', { screen: 'Gym' });
+              }}
+              accessibilityRole="button"
+            >
+              <MaterialCommunityIcons name="play" size={20} color={colors.background} />
+              <Text style={styles.saveBtnText} numberOfLines={1}>
+                Start {currentDay.dayName}
+              </Text>
+            </Pressable>
           </View>
         )}
 
