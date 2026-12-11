@@ -685,6 +685,42 @@ const req = (p) => require(path.join(compiled, p));
   check('about 175 kcal for an hour at 70 kg, on top of resting', estimateWorkoutCalories(3600, 70) === 175 && estimateWorkoutCalories(1800, 80) === 100);
   check('a timer left running counts 3 hours at most; no weight means 70 kg', estimateWorkoutCalories(5 * 3600, 70) === 525 && estimateWorkoutCalories(3600, null) === 175 && estimateWorkoutCalories(3600, 500) === 175);
 
+  section('Home: today');
+  const todayLib = req('utils/today.js');
+  const task = (id, time, extra = {}) => ({ id, title: id, category: 'morning', completed: false, time, recurringDaily: false, date: '2026-12-11', ...extra });
+  const dayTasks = [task('Walk', '7:00 AM', { completed: true }), task('Gym', '6:00 PM'), task('Study', '8:00 PM'), task('Call home', ''),
+    task('Stretch', '', { date: '2026-12-01', repeat: 'daily', completedDates: ['2026-12-11'] }), task('Tomorrow', '9:00 AM', { date: '2026-12-12' })];
+  const at7pm = todayLib.todayTasks(dayTasks, '2026-12-11', new Date(2026, 11, 11, 19, 0));
+  check('up next: the first task still to come, with counts', at7pm.next.task.id === 'Study' && !at7pm.next.overdue && at7pm.done === 2 && at7pm.total === 5 && at7pm.open === 3, JSON.stringify({ next: at7pm.next?.task.id, done: at7pm.done, total: at7pm.total }));
+  const at9pm = todayLib.todayTasks(dayTasks, '2026-12-11', new Date(2026, 11, 11, 21, 0));
+  check('after the last time: the latest overdue task', at9pm.next.task.id === 'Study' && at9pm.next.overdue === true);
+  const onlyUntimed = todayLib.todayTasks([task('Call home', '')], '2026-12-11', new Date(2026, 11, 11, 9, 0));
+  check('a task with no time when nothing else is left', onlyUntimed.next.task.id === 'Call home');
+  check('all done, and nothing planned', todayLib.todayTasks([task('Walk', '7:00 AM', { completed: true })], '2026-12-11', new Date()).next === null
+    && todayLib.todayTasks([], '2026-12-11', new Date()).total === 0);
+
+  const eaten = [
+    { meal_name: 'White rice (250 g)', meal_type: 'lunch', calories: 325, protein_grams: 6.8 },
+    { meal_name: 'Roti, whole wheat (2 pieces, 80 g)', meal_type: 'lunch', calories: 240, protein_grams: 7 },
+    { meal_name: 'Protein', meal_type: null, protein_grams: 20 },
+  ];
+  const at1pm = todayLib.mealSlots(eaten, new Date(2026, 11, 11, 13, 0));
+  const slotOf = (slots, type) => slots.find((x) => x.type === type);
+  check('meals: logged, due and later', slotOf(at1pm, 'breakfast').state === 'due' && slotOf(at1pm, 'lunch').state === 'logged' && slotOf(at1pm, 'dinner').state === 'later',
+    at1pm.map((x) => `${x.type}:${x.state}`).join());
+  check('a logged meal lists short names and adds up', slotOf(at1pm, 'lunch').items.join() === 'White rice,Roti' && slotOf(at1pm, 'lunch').kcal === 565 && slotOf(at1pm, 'lunch').protein === 13.8);
+  check('snacks only once logged; protein added by hand shows as Other', !slotOf(at1pm, 'snack') && slotOf(at1pm, 'other').items.join() === 'Protein');
+  check('dinner is due in the evening', slotOf(todayLib.mealSlots([], new Date(2026, 11, 11, 20, 0)), 'dinner').state === 'due');
+
+  check('water starts at 0 for the day', (await db.getWaterGlasses(TODAY)) === 0);
+  await db.setWaterGlasses(3, TODAY);
+  await db.setWaterGlasses(5, day(-1));
+  check('water is saved per day', (await db.getWaterGlasses(TODAY)) === 3 && (await db.getWaterGlasses(day(-1))) === 5);
+  check('water never goes below 0', (await db.setWaterGlasses(-2, TODAY)) === 0 && (await db.getWaterGlasses(TODAY)) === 0);
+  await db.setWaterGlasses(4, TODAY);
+  const dayRead = (await tool('get_day').run({})).output;
+  check('the chat can read today\'s water', dayRead.water_glasses === 4 && dayRead.goals.water_glasses === 8, JSON.stringify({ w: dayRead.water_glasses, g: dayRead.goals.water_glasses }));
+
   await settle();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');
   process.exit(fails ? 1 : 0);

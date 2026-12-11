@@ -20,6 +20,7 @@ import {
   getMeditationHistory,
   getProteinHistory,
   getTotalSleepByDate,
+  getWaterGlasses,
   insertMealLog,
   insertSleepLog,
   saveUserMemories,
@@ -32,6 +33,7 @@ import { cancelReminders, scheduleTaskReminders } from '../reminders';
 import { getStepTrackerState } from '../stepTracker';
 import { bool, choice, date, dayLabel, number, text, time, today, ToolInputError, type AgentTool } from './toolKit';
 import { WORKOUT_TOOLS } from './workoutTools';
+import { WATER_GOAL_GLASSES } from '../../utils/today';
 
 /**
  * What the chat agent can do in the app. Every tool runs on the phone against
@@ -87,7 +89,7 @@ const REPEATS = ['none', 'daily', 'weekdays', 'weekly', 'monthly'] as const;
 
 const getDay: AgentTool = {
   name: 'get_day',
-  description: "Read a day's to-do list, meals, protein, sleep, steps and goals. Use it to answer questions or to find a task before changing it.",
+  description: "Read a day's to-do list, meals, protein, sleep, water, steps and goals. Use it to answer questions or to find a task before changing it.",
   parameters: {
     type: 'object',
     properties: { date: { type: 'string', description: 'YYYY-MM-DD; default today' } },
@@ -99,10 +101,11 @@ const getDay: AgentTool = {
       .getState()
       .tasks.filter((t) => occursOn(t, day))
       .map((t) => taskForModel(t, day));
-    const [meals, sleepHours, saved] = await Promise.all([
+    const [meals, sleepHours, saved, water] = await Promise.all([
       getMealLogsByDate(day),
       getTotalSleepByDate(day),
       getDailyMetrics(day),
+      getWaterGlasses(day),
     ]);
     const tracker = getStepTrackerState();
     const live = day === today() && tracker.connected;
@@ -117,6 +120,7 @@ const getDay: AgentTool = {
         protein_g: Math.round(meals.reduce((sum, m) => sum + m.protein_grams, 0) * 10) / 10,
         calories_eaten: Math.round(meals.reduce((sum, m) => sum + (m.calories ?? 0), 0)),
         sleep_hours: sleepHours,
+        water_glasses: water,
         steps: live ? tracker.steps : (saved?.steps ?? null),
         calories_burned: live ? tracker.calories : (saved?.calories_burnt ?? null),
         goals: {
@@ -124,6 +128,7 @@ const getDay: AgentTool = {
           calories_burned: user?.calorieGoal || null,
           protein_g: user?.proteinGoal || null,
           sleep_hours: user?.sleepGoal || null,
+          water_glasses: WATER_GOAL_GLASSES,
         },
       },
     };

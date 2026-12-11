@@ -11,7 +11,9 @@ import {
   getSleepLogsByDate,
   getMeditationHistory,
   getMeditationStats,
+  getWaterGlasses,
 } from './offlineDatabase';
+import { WATER_GOAL_GLASSES } from '../utils/today';
 
 function formatValue(value: unknown, fallback = 'Not available') {
   if (value === null || value === undefined || value === '') {
@@ -21,7 +23,7 @@ function formatValue(value: unknown, fallback = 'Not available') {
 }
 
 export async function getAIContextContext() {
-  const [profile, memories, metrics, mealLogs, sleepLogs, meditationStats, meditationLogs] = await Promise.all([
+  const [profile, memories, metrics, mealLogs, sleepLogs, meditationStats, meditationLogs, water] = await Promise.all([
     getUserProfile(),
     getUserMemories().catch(() => []),
     getLatestDailyMetrics(),
@@ -29,6 +31,7 @@ export async function getAIContextContext() {
     getSleepLogsByDate().catch(() => []),
     getMeditationStats(7).catch(() => ({ totalSessions: 0, totalMinutes: 0, averageMinutes: 0, mostCommonMood: 'good' })),
     getMeditationHistory(7).catch(() => []),
+    getWaterGlasses().catch(() => 0),
   ]);
 
   // ─── User Profile ──────────────────────────────────────────────────────────
@@ -70,6 +73,7 @@ export async function getAIContextContext() {
         `Sleep: ${formatValue(metrics.sleep_hours)} hours`,
       ].join('\n')
     : 'No daily metrics saved yet.';
+  const waterLine = `Water today: ${water} of ${WATER_GOAL_GLASSES} glasses (250 ml each)`;
 
   // ─── Today's Protein Intake (individual meals) ─────────────────────────────
   let proteinSection = 'No meals logged today.';
@@ -134,6 +138,7 @@ export async function getAIContextContext() {
     '',
     '## Latest Daily Metrics',
     metricsSection,
+    waterLine,
     '',
     '## Today\'s Protein Intake',
     proteinSection,

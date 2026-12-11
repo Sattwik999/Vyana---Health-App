@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from 'react';
 import {
   Animated as RNAnimated,
@@ -80,6 +80,14 @@ export function AIChatScreen() {
   /** Changes made so far while the agent is still answering. */
   const [liveActions, setLiveActions] = useState<AgentAction[]>([]);
   const [input, setInput] = useState('');
+  // Opened with a draft (Home's "Log lunch"): start the message with it, once.
+  const route = useRoute<RouteProp<RootStackParamList, 'AIChat'>>();
+  const draft = route.params?.draft;
+  useEffect(() => {
+    if (!draft) return;
+    setInput(draft);
+    navigation.setParams({ draft: undefined });
+  }, [draft, navigation]);
   const [loading, setLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [streamText, setStreamText] = useState('');

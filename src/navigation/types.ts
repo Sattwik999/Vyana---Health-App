@@ -10,7 +10,8 @@ export type BottomTabParamList = {
 
 export type RootStackParamList = {
   HomeTabs: NavigatorScreenParams<BottomTabParamList>;
-  AIChat: undefined;
+  /** draft: text to start the message with, e.g. "For lunch I had ". */
+  AIChat: { draft?: string } | undefined;
   ChatHistory: undefined;
   ChatHistoryDetail: { sessionId: string };
   Pomodoro: undefined;

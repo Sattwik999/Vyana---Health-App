@@ -168,7 +168,9 @@ type MetricCardProps = {
   footer?: string;
   progress?: number; // 0..1
   onPress?: () => void;
+  onLongPress?: () => void;
   backgroundImage?: any;
+  accessibilityLabel?: string;
 };
 
 export function MetricCard({ 
@@ -179,10 +181,12 @@ export function MetricCard({
   footer, 
   progress,
   onPress,
+  onLongPress,
   backgroundImage,
+  accessibilityLabel,
 }: MetricCardProps) {
   return (
-    <Card style={styles.card} mode="contained" onPress={onPress}>
+    <Card style={styles.card} mode="contained" onPress={onPress} onLongPress={onLongPress} accessibilityLabel={accessibilityLabel}>
       {backgroundImage && (
         <ImageBackground
           source={backgroundImage}

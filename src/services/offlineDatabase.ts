@@ -457,6 +457,12 @@ export async function initializeDatabase() {
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS WaterLog (
+      date TEXT PRIMARY KEY NOT NULL,
+      glasses INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Migration: add goal columns for users upgrading from older schema
@@ -1231,6 +1237,26 @@ export async function setPlanSaved(planId: string, saved: boolean): Promise<void
 // --- Key-value app state ---
 
 /** A JSON value saved under a key, or null when there is none (or it can't be read). */
+// ─── Water ────────────────────────────────────────────────────────────────────
+
+/** Glasses of water drunk on a day (0 when nothing is logged). */
+export async function getWaterGlasses(date = getTodayDateKey()): Promise<number> {
+  const database = await initializeDatabase();
+  const row = await database.getFirstAsync<{ glasses: number }>('SELECT glasses FROM WaterLog WHERE date = ? LIMIT 1', [date]);
+  return row?.glasses ?? 0;
+}
+
+/** Sets the day's glasses of water (never below 0) and returns what was saved. */
+export async function setWaterGlasses(glasses: number, date = getTodayDateKey()): Promise<number> {
+  const value = Math.max(0, Math.min(40, Math.round(glasses)));
+  const database = await initializeDatabase();
+  await database.runAsync(
+    'INSERT INTO WaterLog (date, glasses, updated_at) VALUES (?, ?, ?) ON CONFLICT(date) DO UPDATE SET glasses = excluded.glasses, updated_at = excluded.updated_at',
+    [date, value, new Date().toISOString()],
+  );
+  return value;
+}
+
 export async function getStoredJson<T>(key: string): Promise<T | null> {
   const db = await getDatabase();
   const row = await db.getFirstAsync<{ value: string }>(`SELECT value FROM KeyValue WHERE key = ?`, [key]);
